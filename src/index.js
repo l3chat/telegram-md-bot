@@ -66,15 +66,12 @@ import {
   getPreparedShare,
 } from "./share-store.js";
 import {
-  encodeText,
-  uniqueName,
-  makeZip,
+  readZipArchive,
 } from "./zip.js";
 
 const BOT_BUILD_VERSION = "worker-v1";
 const MAX_TEXT_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_RICH_MESSAGE_PARTS = 10;
-const MAX_ZIP_BYTES = 25 * 1024 * 1024;
 
 class BotOperationError extends Error {
   constructor(code, message, details = {}) {
@@ -109,6 +106,10 @@ async function tgCall(method, token, payload) {
 function errorMessageKey(error) {
   if (error?.code === "TEXT_FILE_TOO_LARGE") return "textFileTooLarge";
   if (error?.code === "DOCUMENT_TOO_LONG") return "documentTooLong";
+  if (error?.code === "ZIP_INVALID") return "zipInvalid";
+  if (error?.code === "ZIP_NO_TEXT") return "zipNoText";
+  if (error?.code === "ZIP_AMBIGUOUS_TEXT") return "zipAmbiguousText";
+  if (error?.code === "ZIP_TOO_LARGE") return "zipTooLarge";
 
   const code = error?.telegram?.error_code;
   const description = String(
@@ -233,6 +234,33 @@ function shareUrl(source = "share") {
 
 function isMarkdownDocument(document) {
   return isMarkdownLikeDocument(document);
+}
+
+function isZipDocument(document) {
+  const name = String(document?.file_name || "").toLowerCase();
+  const mime = String(document?.mime_type || "").toLowerCase();
+  return name.endsWith(".zip") || mime === "application/zip" || mime === "application/x-zip-compressed";
+}
+
+async function downloadTelegramDocumentBytes(token, document) {
+  if (
+    Number.isFinite(document?.file_size) &&
+    document.file_size > MAX_TEXT_FILE_BYTES
+  ) {
+    throw new BotOperationError(
+      "ZIP_TOO_LARGE",
+      "ZIP file exceeds Telegram getFile limit"
+    );
+  }
+
+  const fileInfo = await tgCall("getFile", token, { file_id: document.file_id });
+  const filePath = fileInfo.result?.file_path;
+  if (!filePath) throw new Error("Telegram did not return file_path");
+
+  const url = "https://api.telegram.org/file/bot" + token + "/" + filePath;
+  const r = await fetch(url);
+  if (!r.ok) throw new Error("document download failed: HTTP " + r.status);
+  return new Uint8Array(await r.arrayBuffer());
 }
 
 async function downloadTelegramDocument(token, document) {
@@ -417,97 +445,106 @@ function inlineMediaFromSent(part, sentMessage) {
   });
 }
 
-function extensionForMime(mimeType, kind) {
-  const mime = String(mimeType || "").toLowerCase();
-  if (mime === "image/jpeg") return ".jpg";
-  if (mime === "image/png") return ".png";
-  if (mime === "image/webp") return ".webp";
-  if (mime === "audio/mpeg") return ".mp3";
-  if (mime.includes("ogg")) return ".ogg";
-  if (mime === "video/mp4") return ".mp4";
-  if (kind === "photo" || kind === "image_document") return ".jpg";
-  return "";
+function mimeFromZipName(name) {
+  const lower = String(name || "").toLowerCase();
+  if (/\.jpe?g$/.test(lower)) return "image/jpeg";
+  if (/\.png$/.test(lower)) return "image/png";
+  if (/\.webp$/.test(lower)) return "image/webp";
+  if (/\.mp3$/.test(lower)) return "audio/mpeg";
+  if (/\.m4a$/.test(lower)) return "audio/mp4";
+  if (/\.ogg$|\.oga$/.test(lower)) return "audio/ogg";
+  if (/\.mp4$/.test(lower)) return "video/mp4";
+  if (/\.webm$/.test(lower)) return "video/webm";
+  if (/\.pdf$/.test(lower)) return "application/pdf";
+  return "application/octet-stream";
 }
 
-function exportBundleFromDraft(markdown, session = null) {
-  return {
-    markdown: String(markdown || ""),
-    items: (session?.items || []).map((item, index) => {
-      let name = item.file_name || item.alias || ("media_" + (index + 1));
-      if (!/\.[A-Za-z0-9]{1,8}$/.test(name)) {
-        name += extensionForMime(item.mime_type, item.kind);
-      }
-      return {
-        file_id: item.file_id,
-        file_name: name,
-        mime_type: item.mime_type || "application/octet-stream",
-        kind: item.kind || "document",
-      };
-    }),
-  };
+function kindFromZipName(name) {
+  const mime = mimeFromZipName(name);
+  if (mime.startsWith("image/")) return "image_document";
+  if (mime.startsWith("audio/")) return "audio";
+  if (mime.startsWith("video/")) return "video";
+  return "document";
 }
 
-async function downloadTelegramFileBytes(token, fileId) {
-  const fileInfo = await tgCall("getFile", token, { file_id: fileId });
-  const filePath = fileInfo.result?.file_path;
-  if (!filePath) throw new Error("Telegram did not return file_path");
-
-  const response = await fetch(
-    "https://api.telegram.org/file/bot" + token + "/" + filePath
+function chooseZipTextEntry(entries) {
+  const textEntries = entries.filter((entry) =>
+    /\.(md|markdown|txt)$/i.test(entry.name)
   );
-  if (!response.ok) {
-    throw new Error("Telegram file download failed: HTTP " + response.status);
+
+  if (textEntries.length === 0) {
+    throw new BotOperationError("ZIP_NO_TEXT", "ZIP contains no Markdown/text file");
   }
 
-  return new Uint8Array(await response.arrayBuffer());
-}
-
-async function createZipFromBundle(token, bundle) {
-  const entries = [
-    {
-      name: "document.md",
-      data: encodeText(bundle?.markdown || ""),
-    },
+  const preferredOrder = [
+    /^document\.md$/i,
+    /^document\.markdown$/i,
+    /^readme\.md$/i,
+    /^document\.txt$/i,
   ];
-  const usedNames = new Set(["document.md"]);
-  let total = entries[0].data.length;
 
-  for (const item of bundle?.items || []) {
-    if (!item?.file_id) continue;
-    const data = await downloadTelegramFileBytes(token, item.file_id);
-    total += data.length;
-    if (total > MAX_ZIP_BYTES) {
-      throw new BotOperationError(
-        "ZIP_TOO_LARGE",
-        "ZIP source files exceed the configured size limit"
-      );
-    }
-    entries.push({
-      name: uniqueName(item.file_name || "media", usedNames),
-      data,
-    });
+  for (const pattern of preferredOrder) {
+    const matches = textEntries.filter((entry) =>
+      pattern.test(entry.name.split("/").pop() || "")
+    );
+    if (matches.length === 1) return matches[0];
   }
 
-  return makeZip(entries);
+  if (textEntries.length === 1) return textEntries[0];
+
+  throw new BotOperationError(
+    "ZIP_AMBIGUOUS_TEXT",
+    "ZIP contains multiple possible text documents"
+  );
 }
 
-async function sendZipDocument(token, chatId, zipBytes, locale) {
-  const form = new FormData();
-  form.append("chat_id", String(chatId));
-  form.append("caption", t(locale, "zipReady"));
-  form.append(
-    "document",
-    new Blob([zipBytes], { type: "application/zip" }),
-    "markdown-rich-message.zip"
-  );
+function prepareZipDocument(bytes) {
+  let entries;
+  try {
+    entries = readZipArchive(bytes, {
+      maxEntries: 60,
+      maxUncompressedBytes: 40 * 1024 * 1024,
+      maxEntryBytes: 20 * 1024 * 1024,
+      maxCompressionRatio: 200,
+    });
+  } catch (error) {
+    throw new BotOperationError(
+      "ZIP_INVALID",
+      String(error?.message || error)
+    );
+  }
 
-  const response = await fetch(
-    "https://api.telegram.org/bot" + token + "/sendDocument",
-    { method: "POST", body: form }
-  );
-  const data = await response.json();
-  if (!data.ok) throw new TelegramApiError("sendDocument", data);
-  return data;
+  const textEntry = chooseZipTextEntry(entries);
+  let markdown;
+  try {
+    markdown = new TextDecoder("utf-8", { fatal: true }).decode(textEntry.data);
+  } catch {
+    throw new BotOperationError(
+      "ZIP_INVALID",
+      "The text document inside ZIP must be UTF-8"
+    );
+  }
+
+  const items = entries
+    .filter((entry) => entry !== textEntry)
+    .map((entry, index) => ({
+      kind: kindFromZipName(entry.name),
+      file_id: "zip:" + index,
+      file_name: entry.name,
+      alias: entry.name,
+      mime_type: mimeFromZipName(entry.name),
+      upload_bytes: entry.data,
+    }));
+
+  return {
+    markdown,
+    session: {
+      items,
+      markdown,
+      revision: Date.now(),
+      media_group_id: null,
+    },
+  };
 }
 
 async function attachShareButton(token, chatId, messageId, locale, botToken) {
@@ -532,12 +569,6 @@ async function attachShareButton(token, chatId, messageId, locale, botToken) {
           {
             text: t(locale, "sendToTopic"),
             callback_data: "topic_" + token,
-          },
-        ],
-        [
-          {
-            text: t(locale, "exportZip"),
-            callback_data: "zip_" + token,
           },
         ],
       ],
@@ -597,7 +628,6 @@ async function sendMarkdown(
                 share.locale || "en",
                 "inlineSendDescription"
               ),
-              export_bundle: share.exportBundle || null,
             }
           );
           if (shareToken) {
@@ -652,13 +682,6 @@ async function sendPreparedDraft(
   const prepared = prepareRichMarkdownMedia(markdown, session, {
     appendUnreferenced: true,
   });
-
-  if (share && !share.exportBundle) {
-    share = {
-      ...share,
-      exportBundle: exportBundleFromDraft(markdown, session),
-    };
-  }
 
   if (prepared.tooMany) {
     await tgCall("sendMessage", token, {
@@ -764,7 +787,7 @@ export default {
     const callbackQuery = update.callback_query;
     if (callbackQuery) {
       const data = String(callbackQuery.data || "");
-      const match = data.match(/^(topic|zip)_([a-f0-9]{24})$/i);
+      const match = data.match(/^topic_([a-f0-9]{24})$/i);
       const callbackLocale = localeFromMessage({ from: callbackQuery.from });
 
       if (!match) {
@@ -777,7 +800,7 @@ export default {
       const prepared = await getPreparedShare(
         env.SHARES,
         env,
-        match[2],
+        match[1],
         callbackQuery.from?.id
       );
 
@@ -799,7 +822,7 @@ export default {
 
       if (match[1].toLowerCase() === "topic") {
         const inlineCommand =
-          "@" + BOT_USERNAME + " share_" + match[2];
+          "@" + BOT_USERNAME + " share_" + match[1];
 
         await tgCall("sendMessage", env.BOT_TOKEN, {
           chat_id: targetChatId,
@@ -821,28 +844,6 @@ export default {
         return new Response("OK");
       }
 
-      try {
-        if (!prepared.export_bundle) {
-          throw new Error("ZIP export data is unavailable");
-        }
-        const zipBytes = await createZipFromBundle(
-          env.BOT_TOKEN,
-          prepared.export_bundle
-        );
-        await sendZipDocument(
-          env.BOT_TOKEN,
-          targetChatId,
-          zipBytes,
-          callbackLocale
-        );
-      } catch (error) {
-        console.error("ZIP export failed", error);
-        await tgCall("sendMessage", env.BOT_TOKEN, {
-          chat_id: targetChatId,
-          text: t(callbackLocale, "zipFailed"),
-        });
-      }
-      return new Response("OK");
     }
 
     const inlineQuery = update.inline_query;
@@ -1246,6 +1247,59 @@ export default {
         ? applyEntitiesToMarkdown(message.caption, message.caption_entities)
         : message.text;
 
+    if (!markdown && message.document && isZipDocument(message.document)) {
+      try {
+        const zipBytes = await downloadTelegramDocumentBytes(
+          env.BOT_TOKEN,
+          message.document
+        );
+        const zipDoc = prepareZipDocument(zipBytes);
+        const prepared = prepareRichMarkdownMedia(
+          zipDoc.markdown,
+          zipDoc.session,
+          { appendUnreferenced: true }
+        );
+
+        if (prepared.tooMany) {
+          throw new BotOperationError(
+            "ZIP_INVALID",
+            "ZIP contains too many media files"
+          );
+        }
+        if (prepared.missing.length > 0) {
+          await tgCall("sendMessage", env.BOT_TOKEN, {
+            chat_id: chatId,
+            text:
+              t(locale, "missingMediaHeader") +
+              "\n\n" +
+              prepared.missing.map((name) => "• " + name).join("\n") +
+              "\n\n" +
+              t(locale, "missingMediaFooter"),
+          });
+          return new Response("OK");
+        }
+
+        await sendMarkdown(
+          chatId,
+          prepared.markdown,
+          env.BOT_TOKEN,
+          prepared.media,
+          env.STATS,
+          userId,
+          { namespace: env.SHARES, env, locale }
+        );
+      } catch (error) {
+        await sendLocalizedError(
+          chatId,
+          env.BOT_TOKEN,
+          locale,
+          error,
+          env.STATS
+        );
+      }
+      return new Response("OK");
+    }
+
     if (!markdown && message.document) {
       if (!isMarkdownDocument(message.document)) {
         await tgCall("sendMessage", env.BOT_TOKEN, {
@@ -1308,12 +1362,7 @@ export default {
         [],
         env.STATS,
         userId,
-        {
-          namespace: env.SHARES,
-          env,
-          locale,
-          exportBundle: exportBundleFromDraft(markdown, null),
-        }
+        { namespace: env.SHARES, env, locale }
       );
     } catch (error) {
       await sendLocalizedError(chatId, env.BOT_TOKEN, locale, error, env.STATS);
@@ -1334,6 +1383,8 @@ export {
   startSource,
   shareUrl,
   isMarkdownDocument,
+  isZipDocument,
+  prepareZipDocument,
   sendMarkdown,
   sendPreparedDraft,
   errorMessageKey,
