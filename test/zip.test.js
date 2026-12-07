@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { encodeText, makeZip, uniqueName } from "../src/zip.js";
+import { encodeText, makeZip, uniqueName, readZipArchive } from "../src/zip.js";
 
 test("makeZip creates a valid ZIP envelope with UTF-8 filenames", () => {
   const zip = makeZip([
@@ -29,4 +29,29 @@ test("uniqueName avoids collisions while preserving extension", () => {
   assert.equal(uniqueName("photo.jpg", used), "photo.jpg");
   assert.equal(uniqueName("photo.jpg", used), "photo_2.jpg");
   assert.equal(uniqueName("photo.jpg", used), "photo_3.jpg");
+});
+
+
+test("readZipArchive extracts stored ZIP entries", () => {
+  const zip = makeZip([
+    { name: "document.md", data: encodeText("# Hello\n\n![](photo.jpg)") },
+    { name: "images/photo.jpg", data: new Uint8Array([10, 20, 30, 40]) },
+  ]);
+
+  const entries = readZipArchive(zip);
+  assert.equal(entries.length, 2);
+  assert.equal(entries[0].name, "document.md");
+  assert.equal(
+    new TextDecoder().decode(entries[0].data),
+    "# Hello\n\n![](photo.jpg)"
+  );
+  assert.equal(entries[1].name, "images/photo.jpg");
+  assert.deepEqual([...entries[1].data], [10, 20, 30, 40]);
+});
+
+test("readZipArchive rejects path traversal", () => {
+  const zip = makeZip([
+    { name: "../evil.txt", data: encodeText("bad") },
+  ]);
+  assert.throws(() => readZipArchive(zip), /Unsafe ZIP path/);
 });
