@@ -118,6 +118,12 @@ help: [
     inlineSendTitle: "Отправить этот Rich Message",
     inlineSendDescription: "Нажмите, чтобы отправить его в выбранный чат.",
     inlineExpired: "Подготовленное сообщение устарело. Создайте его в боте заново.",
+    sendToTopic: "📌 Отправить в тему",
+    topicInstruction: "Откройте нужную тему в группе и вставьте эту inline-команду:",
+    copyInline: "📋 Копировать inline-команду",
+    exportZip: "📦 Скачать ZIP",
+    zipReady: "ZIP с Markdown и медиа готов.",
+    zipFailed: "Не удалось собрать ZIP. Попробуйте ещё раз.",
     unexpectedError: "Произошла непредвиденная ошибка при создании Rich Message. Попробуйте ещё раз; если ошибка повторяется, используйте /help или GitHub."
   },
   en: {
@@ -213,6 +219,12 @@ help: [
     inlineSendTitle: "Send this Rich Message",
     inlineSendDescription: "Tap to send it to the selected chat.",
     inlineExpired: "This prepared message has expired. Create it again in the bot.",
+    sendToTopic: "📌 Send to a topic",
+    topicInstruction: "Open the target topic and paste this inline command:",
+    copyInline: "📋 Copy inline command",
+    exportZip: "📦 Download ZIP",
+    zipReady: "ZIP with Markdown and media is ready.",
+    zipFailed: "Could not build the ZIP. Try again.",
     unexpectedError: "An unexpected error occurred while building the Rich Message. Try again; if it repeats, use /help or GitHub."
   },
   de: {
@@ -308,6 +320,12 @@ help: [
     inlineSendTitle: "Diese Rich Message senden",
     inlineSendDescription: "Antippen, um sie in den gewählten Chat zu senden.",
     inlineExpired: "Diese vorbereitete Nachricht ist abgelaufen. Erstelle sie im Bot erneut.",
+    sendToTopic: "📌 In ein Thema senden",
+    topicInstruction: "Öffne das gewünschte Thema und füge diesen Inline-Befehl ein:",
+    copyInline: "📋 Inline-Befehl kopieren",
+    exportZip: "📦 ZIP herunterladen",
+    zipReady: "ZIP mit Markdown und Medien ist bereit.",
+    zipFailed: "ZIP konnte nicht erstellt werden. Bitte erneut versuchen.",
     unexpectedError: "Beim Erstellen der Rich Message ist ein unerwarteter Fehler aufgetreten. Versuche es erneut; bei Wiederholung nutze /help oder GitHub."
   },
   fr: {
@@ -403,6 +421,12 @@ help: [
     inlineSendTitle: "Envoyer ce Rich Message",
     inlineSendDescription: "Touchez pour l’envoyer dans le chat choisi.",
     inlineExpired: "Ce message préparé a expiré. Recréez-le dans le bot.",
+    sendToTopic: "📌 Envoyer dans un sujet",
+    topicInstruction: "Ouvrez le sujet cible puis collez cette commande inline :",
+    copyInline: "📋 Copier la commande inline",
+    exportZip: "📦 Télécharger le ZIP",
+    zipReady: "Le ZIP avec Markdown et médias est prêt.",
+    zipFailed: "Impossible de créer le ZIP. Réessayez.",
     unexpectedError: "Une erreur inattendue s’est produite pendant la création du Rich Message. Réessayez ; si elle se répète, utilisez /help ou GitHub."
   },
   uk: {
@@ -498,6 +522,12 @@ help: [
     inlineSendTitle: "Надіслати цей Rich Message",
     inlineSendDescription: "Натисніть, щоб надіслати його у вибраний чат.",
     inlineExpired: "Підготовлене повідомлення застаріло. Створіть його в боті знову.",
+    sendToTopic: "📌 Надіслати в тему",
+    topicInstruction: "Відкрийте потрібну тему та вставте цю inline-команду:",
+    copyInline: "📋 Скопіювати inline-команду",
+    exportZip: "📦 Завантажити ZIP",
+    zipReady: "ZIP з Markdown і медіа готовий.",
+    zipFailed: "Не вдалося створити ZIP. Спробуйте ще раз.",
     unexpectedError: "Під час створення Rich Message сталася непередбачена помилка. Спробуйте ще раз; якщо вона повторюється, скористайтеся /help або GitHub."
   }
 };
