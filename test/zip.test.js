@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { encodeText, makeZip, uniqueName, readZipArchive } from "../src/zip.js";
+import { prepareZipDocument } from "../src/index.js";
+import { prepareRichMarkdownMedia } from "../src/media.js";
 
 test("makeZip creates a valid ZIP envelope with UTF-8 filenames", () => {
   const zip = makeZip([
@@ -54,4 +56,38 @@ test("readZipArchive rejects path traversal", () => {
     { name: "../evil.txt", data: encodeText("bad") },
   ]);
   assert.throws(() => readZipArchive(zip), /Unsafe ZIP path/);
+});
+
+
+test("ZIP package prepares referenced image as multipart photo upload", () => {
+  const zip = makeZip([
+    {
+      name: "document.md",
+      data: encodeText("# Hello\n\n![](photo.jpg)\n\nText after image."),
+    },
+    {
+      name: "photo.jpg",
+      data: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]),
+    },
+  ]);
+
+  const pkg = prepareZipDocument(zip);
+  const prepared = prepareRichMarkdownMedia(pkg.markdown, pkg.session, {
+    appendUnreferenced: true,
+  });
+
+  assert.deepEqual(prepared.missing, []);
+  assert.equal(prepared.media.length, 1);
+  assert.equal(prepared.media[0].media.type, "photo_upload");
+  assert.equal(prepared.media[0].media.upload_file_name, "photo.jpg");
+  assert.ok(prepared.markdown.includes("tg://photo?id=media_1"));
+});
+
+test("ZIP package prefers document.md when another text file exists", () => {
+  const zip = makeZip([
+    { name: "notes.txt", data: encodeText("auxiliary") },
+    { name: "document.md", data: encodeText("# Main") },
+  ]);
+  const pkg = prepareZipDocument(zip);
+  assert.equal(pkg.markdown, "# Main");
 });
