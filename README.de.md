@@ -144,14 +144,15 @@ Aktive Entwicklung.
 **Rich Messages + Durable Objects + automatische Medienverknüpfung + 5 Sprachen.**
 
 
-## In ein Thema senden und ZIP-Export
+## In ein Thema senden und ZIP-Pakete
 
 Nach dem Erstellen einer Rich Message stehen zur Verfügung:
 
 - **📤 In anderen Chat senden** — Chat direkt auswählen;
-- **📌 In ein Thema senden** — vorbereiteten Inline-Befehl kopieren, das gewünschte Forum-Thema öffnen und dort einfügen;
-- **📦 ZIP herunterladen** — `markdown-rich-message.zip` mit `document.md` und den ursprünglichen Mediendateien erhalten.
+- **📌 In ein Thema senden** — vorbereiteten Inline-Befehl kopieren, das gewünschte Forum-Thema öffnen und dort einfügen.
 
-Damit wird die Telegram-Einschränkung umgangen, dass der normale Chat-Picker zwar eine Gruppe, aber kein bestimmtes Forum-Thema auswählen kann.
+Der Bot akzeptiert außerdem ein **ZIP-Paket als Eingabe**. Das Archiv enthält eine Hauptdatei `.md`, `.markdown` oder `.txt` sowie die darin referenzierten Bilder/Medien. Das ZIP wird im Speicher entpackt und direkt in eine Rich Message umgewandelt.
 
-Das ZIP wird nur bei Bedarf erzeugt. Mediendaten werden dafür vorübergehend von Telegram geladen und nicht dauerhaft in Durable Objects gespeichert. Vorbereitete Export-Metadaten verfallen nach 24 Stunden.
+Bevorzugte Namen für das Hauptdokument sind `document.md`, `document.markdown`, `README.md` und `document.txt`.
+
+Beim Entpacken werden unsichere Pfade, verschlüsselte Archive, zu viele Dateien, übermäßige entpackte Größe und verdächtige Kompressionsraten abgewiesen. ZIP-Inhalte werden nur vorübergehend verarbeitet und nicht in Durable Objects gespeichert.
