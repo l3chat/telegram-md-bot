@@ -438,11 +438,13 @@ function inlineMediaFromSent(part, sentMessage) {
   return (part.media || []).map((item) => {
     const rawType = item?.media?.type;
     const expected =
-      rawType === "photo_from_document"
-        ? "photo"
-        : rawType === "voice_note"
-          ? "voice_note"
-          : rawType;
+      rawType.endsWith("_upload")
+        ? rawType.slice(0, -"_upload".length)
+        : rawType === "photo_from_document"
+          ? "photo"
+          : rawType === "voice_note"
+            ? "voice_note"
+            : rawType;
 
     let found = -1;
     for (let i = cursor; i < sent.length; i += 1) {
@@ -465,6 +467,7 @@ function inlineMediaFromSent(part, sentMessage) {
 
     if (
       rawType !== "photo_from_document" &&
+      !rawType.endsWith("_upload") &&
       typeof item?.media?.media === "string" &&
       !item.media.media.startsWith("attach://")
     ) {
