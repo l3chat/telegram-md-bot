@@ -455,3 +455,16 @@ Send a prepared Rich Message
 ```
 
 This setting cannot be enabled through the Bot API itself.
+
+
+## Send to a topic and ZIP export
+
+Each user-created Rich Message now offers:
+
+- **📤 Send to another chat** — choose a chat directly;
+- **📌 Send to a topic** — copy the prepared inline command, open the target forum topic and paste it there;
+- **📦 Download ZIP** — receive `markdown-rich-message.zip` containing `document.md` and the original uploaded media files.
+
+Topic sharing works around Telegram's chat picker limitation: the picker can select a group but cannot select a forum topic. Pasting the prepared inline command inside the topic sends the Rich Message to that topic.
+
+ZIP archives are built on demand. Media bytes are fetched from Telegram only while creating the archive and are not persisted in Durable Object storage. Prepared share/export metadata expires after 24 hours.
