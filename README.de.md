@@ -142,3 +142,16 @@ tg-md-bot: OK worker-v1
 Aktive Entwicklung.
 
 **Rich Messages + Durable Objects + automatische Medienverknüpfung + 5 Sprachen.**
+
+
+## In ein Thema senden und ZIP-Export
+
+Nach dem Erstellen einer Rich Message stehen zur Verfügung:
+
+- **📤 In anderen Chat senden** — Chat direkt auswählen;
+- **📌 In ein Thema senden** — vorbereiteten Inline-Befehl kopieren, das gewünschte Forum-Thema öffnen und dort einfügen;
+- **📦 ZIP herunterladen** — `markdown-rich-message.zip` mit `document.md` und den ursprünglichen Mediendateien erhalten.
+
+Damit wird die Telegram-Einschränkung umgangen, dass der normale Chat-Picker zwar eine Gruppe, aber kein bestimmtes Forum-Thema auswählen kann.
+
+Das ZIP wird nur bei Bedarf erzeugt. Mediendaten werden dafür vorübergehend von Telegram geladen und nicht dauerhaft in Durable Objects gespeichert. Vorbereitete Export-Metadaten verfallen nach 24 Stunden.
