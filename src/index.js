@@ -285,9 +285,10 @@ async function downloadTelegramDocument(token, document) {
 }
 
 async function sendRichMessagePart(token, chatId, part) {
-  const special = (part.media || []).filter(
-    (item) => item?.media?.type === "photo_from_document"
-  );
+  const special = (part.media || []).filter((item) => {
+    const type = String(item?.media?.type || "");
+    return type === "photo_from_document" || type.endsWith("_upload");
+  });
 
   if (special.length === 0) {
     return tgCall("sendRichMessage", token, {
@@ -306,47 +307,76 @@ async function sendRichMessagePart(token, chatId, part) {
   let uploadIndex = 0;
 
   for (const item of part.media) {
-    if (item?.media?.type !== "photo_from_document") {
-      richMedia.push(item);
+    const rawType = String(item?.media?.type || "");
+
+    if (rawType === "photo_from_document") {
+      const fileInfo = await tgCall("getFile", token, {
+        file_id: item.media.media,
+      });
+      const filePath = fileInfo.result?.file_path;
+      if (!filePath) {
+        throw new Error("Telegram did not return file_path for image document");
+      }
+
+      const fileResponse = await fetch(
+        "https://api.telegram.org/file/bot" + token + "/" + filePath
+      );
+      if (!fileResponse.ok) {
+        throw new Error(
+          "Image document download failed: HTTP " + fileResponse.status
+        );
+      }
+
+      const blob = await fileResponse.blob();
+      const field = "rm_upload_" + uploadIndex++;
+      const fileName =
+        item.media.source_file_name ||
+        ("image." +
+          (String(item.media.source_mime_type || "").includes("png")
+            ? "png"
+            : String(item.media.source_mime_type || "").includes("webp")
+              ? "webp"
+              : "jpg"));
+
+      form.append(field, blob, fileName);
+      richMedia.push({
+        id: item.id,
+        media: {
+          type: "photo",
+          media: "attach://" + field,
+        },
+      });
       continue;
     }
 
-    const fileInfo = await tgCall("getFile", token, {
-      file_id: item.media.media,
-    });
-    const filePath = fileInfo.result?.file_path;
-    if (!filePath) {
-      throw new Error("Telegram did not return file_path for image document");
-    }
+    if (rawType.endsWith("_upload")) {
+      const type = rawType.slice(0, -"_upload".length);
+      const bytes = item.media.upload_bytes;
+      if (!(bytes instanceof Uint8Array)) {
+        throw new Error("ZIP media upload bytes are missing");
+      }
 
-    const fileResponse = await fetch(
-      "https://api.telegram.org/file/bot" + token + "/" + filePath
-    );
-    if (!fileResponse.ok) {
-      throw new Error(
-        "Image document download failed: HTTP " + fileResponse.status
+      const field = "rm_upload_" + uploadIndex++;
+      const blob = new Blob(
+        [bytes],
+        { type: item.media.upload_mime_type || "application/octet-stream" }
       );
+      form.append(
+        field,
+        blob,
+        item.media.upload_file_name || "media"
+      );
+      richMedia.push({
+        id: item.id,
+        media: {
+          type,
+          media: "attach://" + field,
+        },
+      });
+      continue;
     }
 
-    const blob = await fileResponse.blob();
-    const field = "rm_photo_" + uploadIndex++;
-    const fileName =
-      item.media.source_file_name ||
-      ("image." +
-        (String(item.media.source_mime_type || "").includes("png")
-          ? "png"
-          : String(item.media.source_mime_type || "").includes("webp")
-            ? "webp"
-            : "jpg"));
-
-    form.append(field, blob, fileName);
-    richMedia.push({
-      id: item.id,
-      media: {
-        type: "photo",
-        media: "attach://" + field,
-      },
-    });
+    richMedia.push(item);
   }
 
   form.append(
