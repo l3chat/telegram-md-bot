@@ -65,10 +65,16 @@ import {
   savePreparedShare,
   getPreparedShare,
 } from "./share-store.js";
+import {
+  encodeText,
+  uniqueName,
+  makeZip,
+} from "./zip.js";
 
 const BOT_BUILD_VERSION = "worker-v1";
 const MAX_TEXT_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_RICH_MESSAGE_PARTS = 10;
+const MAX_ZIP_BYTES = 25 * 1024 * 1024;
 
 class BotOperationError extends Error {
   constructor(code, message, details = {}) {
@@ -411,6 +417,99 @@ function inlineMediaFromSent(part, sentMessage) {
   });
 }
 
+function extensionForMime(mimeType, kind) {
+  const mime = String(mimeType || "").toLowerCase();
+  if (mime === "image/jpeg") return ".jpg";
+  if (mime === "image/png") return ".png";
+  if (mime === "image/webp") return ".webp";
+  if (mime === "audio/mpeg") return ".mp3";
+  if (mime.includes("ogg")) return ".ogg";
+  if (mime === "video/mp4") return ".mp4";
+  if (kind === "photo" || kind === "image_document") return ".jpg";
+  return "";
+}
+
+function exportBundleFromDraft(markdown, session = null) {
+  return {
+    markdown: String(markdown || ""),
+    items: (session?.items || []).map((item, index) => {
+      let name = item.file_name || item.alias || ("media_" + (index + 1));
+      if (!/\.[A-Za-z0-9]{1,8}$/.test(name)) {
+        name += extensionForMime(item.mime_type, item.kind);
+      }
+      return {
+        file_id: item.file_id,
+        file_name: name,
+        mime_type: item.mime_type || "application/octet-stream",
+        kind: item.kind || "document",
+      };
+    }),
+  };
+}
+
+async function downloadTelegramFileBytes(token, fileId) {
+  const fileInfo = await tgCall("getFile", token, { file_id: fileId });
+  const filePath = fileInfo.result?.file_path;
+  if (!filePath) throw new Error("Telegram did not return file_path");
+
+  const response = await fetch(
+    "https://api.telegram.org/file/bot" + token + "/" + filePath
+  );
+  if (!response.ok) {
+    throw new Error("Telegram file download failed: HTTP " + response.status);
+  }
+
+  return new Uint8Array(await response.arrayBuffer());
+}
+
+async function createZipFromBundle(token, bundle) {
+  const entries = [
+    {
+      name: "document.md",
+      data: encodeText(bundle?.markdown || ""),
+    },
+  ];
+  const usedNames = new Set(["document.md"]);
+  let total = entries[0].data.length;
+
+  for (const item of bundle?.items || []) {
+    if (!item?.file_id) continue;
+    const data = await downloadTelegramFileBytes(token, item.file_id);
+    total += data.length;
+    if (total > MAX_ZIP_BYTES) {
+      throw new BotOperationError(
+        "ZIP_TOO_LARGE",
+        "ZIP source files exceed the configured size limit"
+      );
+    }
+    entries.push({
+      name: uniqueName(item.file_name || "media", usedNames),
+      data,
+    });
+  }
+
+  return makeZip(entries);
+}
+
+async function sendZipDocument(token, chatId, zipBytes, locale) {
+  const form = new FormData();
+  form.append("chat_id", String(chatId));
+  form.append("caption", t(locale, "zipReady"));
+  form.append(
+    "document",
+    new Blob([zipBytes], { type: "application/zip" }),
+    "markdown-rich-message.zip"
+  );
+
+  const response = await fetch(
+    "https://api.telegram.org/bot" + token + "/sendDocument",
+    { method: "POST", body: form }
+  );
+  const data = await response.json();
+  if (!data.ok) throw new TelegramApiError("sendDocument", data);
+  return data;
+}
+
 async function attachShareButton(token, chatId, messageId, locale, botToken) {
   await tgCall("editMessageReplyMarkup", botToken, {
     chat_id: chatId,
@@ -427,6 +526,18 @@ async function attachShareButton(token, chatId, messageId, locale, botToken) {
               allow_group_chats: true,
               allow_channel_chats: true,
             },
+          },
+        ],
+        [
+          {
+            text: t(locale, "sendToTopic"),
+            callback_data: "topic_" + token,
+          },
+        ],
+        [
+          {
+            text: t(locale, "exportZip"),
+            callback_data: "zip_" + token,
           },
         ],
       ],
@@ -486,6 +597,7 @@ async function sendMarkdown(
                 share.locale || "en",
                 "inlineSendDescription"
               ),
+              export_bundle: share.exportBundle || null,
             }
           );
           if (shareToken) {
@@ -540,6 +652,13 @@ async function sendPreparedDraft(
   const prepared = prepareRichMarkdownMedia(markdown, session, {
     appendUnreferenced: true,
   });
+
+  if (share && !share.exportBundle) {
+    share = {
+      ...share,
+      exportBundle: exportBundleFromDraft(markdown, session),
+    };
+  }
 
   if (prepared.tooMany) {
     await tgCall("sendMessage", token, {
@@ -641,6 +760,90 @@ export default {
     }
 
     const update = await request.json();
+
+    const callbackQuery = update.callback_query;
+    if (callbackQuery) {
+      const data = String(callbackQuery.data || "");
+      const match = data.match(/^(topic|zip)_([a-f0-9]{24})$/i);
+      const callbackLocale = localeFromMessage({ from: callbackQuery.from });
+
+      if (!match) {
+        await tgCall("answerCallbackQuery", env.BOT_TOKEN, {
+          callback_query_id: callbackQuery.id,
+        });
+        return new Response("OK");
+      }
+
+      const prepared = await getPreparedShare(
+        env.SHARES,
+        env,
+        match[2],
+        callbackQuery.from?.id
+      );
+
+      if (!prepared) {
+        await tgCall("answerCallbackQuery", env.BOT_TOKEN, {
+          callback_query_id: callbackQuery.id,
+          text: t(callbackLocale, "inlineExpired"),
+          show_alert: true,
+        });
+        return new Response("OK");
+      }
+
+      await tgCall("answerCallbackQuery", env.BOT_TOKEN, {
+        callback_query_id: callbackQuery.id,
+      });
+
+      const targetChatId = callbackQuery.message?.chat?.id;
+      if (!targetChatId) return new Response("OK");
+
+      if (match[1].toLowerCase() === "topic") {
+        const inlineCommand =
+          "@" + BOT_USERNAME + " share_" + match[2];
+
+        await tgCall("sendMessage", env.BOT_TOKEN, {
+          chat_id: targetChatId,
+          text:
+            t(callbackLocale, "topicInstruction") +
+            "\n\n" +
+            inlineCommand,
+          reply_markup: {
+            inline_keyboard: [
+              [
+                {
+                  text: t(callbackLocale, "copyInline"),
+                  copy_text: { text: inlineCommand },
+                },
+              ],
+            ],
+          },
+        });
+        return new Response("OK");
+      }
+
+      try {
+        if (!prepared.export_bundle) {
+          throw new Error("ZIP export data is unavailable");
+        }
+        const zipBytes = await createZipFromBundle(
+          env.BOT_TOKEN,
+          prepared.export_bundle
+        );
+        await sendZipDocument(
+          env.BOT_TOKEN,
+          targetChatId,
+          zipBytes,
+          callbackLocale
+        );
+      } catch (error) {
+        console.error("ZIP export failed", error);
+        await tgCall("sendMessage", env.BOT_TOKEN, {
+          chat_id: targetChatId,
+          text: t(callbackLocale, "zipFailed"),
+        });
+      }
+      return new Response("OK");
+    }
 
     const inlineQuery = update.inline_query;
     if (inlineQuery) {
@@ -1105,7 +1308,12 @@ export default {
         [],
         env.STATS,
         userId,
-        { namespace: env.SHARES, env, locale }
+        {
+          namespace: env.SHARES,
+          env,
+          locale,
+          exportBundle: exportBundleFromDraft(markdown, null),
+        }
       );
     } catch (error) {
       await sendLocalizedError(chatId, env.BOT_TOKEN, locale, error, env.STATS);
