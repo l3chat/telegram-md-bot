@@ -22,6 +22,36 @@ async function telegramApiCall(method, token, payload) {
   return data;
 }
 
+function extensionForMime(mimeType, kind) {
+  const mime = String(mimeType || "").toLowerCase();
+  if (mime === "image/jpeg") return ".jpg";
+  if (mime === "image/png") return ".png";
+  if (mime === "image/webp") return ".webp";
+  if (mime === "audio/mpeg") return ".mp3";
+  if (mime.includes("ogg")) return ".ogg";
+  if (mime === "video/mp4") return ".mp4";
+  if (kind === "photo" || kind === "image_document") return ".jpg";
+  return "";
+}
+
+function exportBundleFromAlbum(session) {
+  return {
+    markdown: String(session?.markdown || ""),
+    items: (session?.items || []).map((item, index) => {
+      let name = item.file_name || item.alias || ("media_" + (index + 1));
+      if (!/\.[A-Za-z0-9]{1,8}$/.test(name)) {
+        name += extensionForMime(item.mime_type, item.kind);
+      }
+      return {
+        file_id: item.file_id,
+        file_name: name,
+        mime_type: item.mime_type || "application/octet-stream",
+        kind: item.kind || "document",
+      };
+    }),
+  };
+}
+
 async function finalizeAlbumDraft(
   token,
   chatId,
@@ -79,6 +109,7 @@ async function finalizeAlbumDraft(
           {
             title: t(locale, "inlineSendTitle"),
             description: t(locale, "inlineSendDescription"),
+            export_bundle: exportBundleFromAlbum(session),
           }
         );
 
@@ -98,6 +129,18 @@ async function finalizeAlbumDraft(
                       allow_group_chats: true,
                       allow_channel_chats: true,
                     },
+                  },
+                ],
+                [
+                  {
+                    text: t(locale, "sendToTopic"),
+                    callback_data: "topic_" + shareToken,
+                  },
+                ],
+                [
+                  {
+                    text: t(locale, "exportZip"),
+                    callback_data: "zip_" + shareToken,
                   },
                 ],
               ],
