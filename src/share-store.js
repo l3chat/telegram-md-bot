@@ -31,7 +31,6 @@ export class ShareStore {
       rich_message: body.rich_message,
       title: body.title || "Send Rich Message",
       description: body.description || "",
-      export_bundle: body.export_bundle || null,
       created_at: Date.now(),
     });
     await this.state.storage.setAlarm(Date.now() + SHARE_TTL_MS);
@@ -80,7 +79,6 @@ async function savePreparedShare(namespace, env, userId, richMessage, meta = {})
       rich_message: richMessage,
       title: meta.title || "Send Rich Message",
       description: meta.description || "",
-      export_bundle: meta.export_bundle || null,
     }),
   });
   if (!response.ok) throw new Error("Could not store prepared share");
