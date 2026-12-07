@@ -3,6 +3,8 @@
 ## 2026-11-08
 
 ### Added
+- Added **Send to a topic** flow using a copyable inline command for Telegram forum topics.
+- Added on-demand **ZIP export** containing `document.md` plus original uploaded media.
 - Added an inline “Send to another chat” flow for prepared Rich Messages. It avoids the large “Forwarded from” header and uses Telegram’s standard `via @tgMdFormatter_bot` attribution instead.
 - Added temporary 24-hour prepared-message storage in a dedicated Durable Object.
 
