@@ -1,0 +1,32 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { encodeText, makeZip, uniqueName } from "../src/zip.js";
+
+test("makeZip creates a valid ZIP envelope with UTF-8 filenames", () => {
+  const zip = makeZip([
+    { name: "document.md", data: encodeText("# Hello") },
+    { name: "картинка.jpg", data: new Uint8Array([1, 2, 3, 4]) },
+  ]);
+
+  assert.equal(zip[0], 0x50);
+  assert.equal(zip[1], 0x4b);
+  assert.equal(zip[2], 0x03);
+  assert.equal(zip[3], 0x04);
+
+  const text = new TextDecoder().decode(zip);
+  assert.ok(text.includes("document.md"));
+  assert.ok(text.includes("картинка.jpg"));
+
+  const end = zip.slice(-22);
+  assert.equal(end[0], 0x50);
+  assert.equal(end[1], 0x4b);
+  assert.equal(end[2], 0x05);
+  assert.equal(end[3], 0x06);
+});
+
+test("uniqueName avoids collisions while preserving extension", () => {
+  const used = new Set();
+  assert.equal(uniqueName("photo.jpg", used), "photo.jpg");
+  assert.equal(uniqueName("photo.jpg", used), "photo_2.jpg");
+  assert.equal(uniqueName("photo.jpg", used), "photo_3.jpg");
+});
