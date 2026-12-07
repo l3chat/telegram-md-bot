@@ -457,14 +457,33 @@ Send a prepared Rich Message
 This setting cannot be enabled through the Bot API itself.
 
 
-## Send to a topic and ZIP export
+## Send to a topic and ZIP packages
 
-Each user-created Rich Message now offers:
+Each user-created Rich Message offers:
 
 - **📤 Send to another chat** — choose a chat directly;
-- **📌 Send to a topic** — copy the prepared inline command, open the target forum topic and paste it there;
-- **📦 Download ZIP** — receive `markdown-rich-message.zip` containing `document.md` and the original uploaded media files.
+- **📌 Send to a topic** — copy the prepared inline command, open the target forum topic and paste it there.
 
-Topic sharing works around Telegram's chat picker limitation: the picker can select a group but cannot select a forum topic. Pasting the prepared inline command inside the topic sends the Rich Message to that topic.
+The bot also accepts a **ZIP package as input**. Put one main `.md`, `.markdown`, or `.txt` file in the archive together with the images/media referenced by that document, then send the ZIP to the bot. It unpacks the archive in memory and builds the Rich Message directly.
 
-ZIP archives are built on demand. Media bytes are fetched from Telegram only while creating the archive and are not persisted in Durable Object storage. Prepared share/export metadata expires after 24 hours.
+Recommended layout:
+
+```text
+article.zip
+├── document.md
+├── photo.jpg
+├── diagram.png
+└── media/
+    └── clip.mp4
+```
+
+Markdown can reference either the stored path or, when unambiguous, the basename:
+
+```md
+![](photo.jpg)
+![](media/clip.mp4)
+```
+
+Preferred main document names are `document.md`, `document.markdown`, `README.md`, and `document.txt`. If the archive contains several other text files and no preferred main document can be selected unambiguously, the bot asks for a simpler package.
+
+ZIP processing is guarded against path traversal, encrypted archives, excessive file counts, oversized expanded data and suspicious compression ratios. Archive bytes are processed transiently and are not persisted in Durable Objects.
