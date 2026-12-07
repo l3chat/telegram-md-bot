@@ -231,12 +231,18 @@ function mediaDescriptor(item, id) {
           ? "document"
           : "audio";
 
-  const mediaType =
+  const baseMediaType =
     item.kind === "voice"
       ? "voice_note"
       : item.kind === "image_document"
-        ? "photo_from_document"
+        ? "photo"
         : item.kind;
+
+  const mediaType = item.upload_bytes
+    ? baseMediaType + "_upload"
+    : item.kind === "image_document"
+      ? "photo_from_document"
+      : baseMediaType;
 
   return {
     id,
@@ -248,6 +254,13 @@ function mediaDescriptor(item, id) {
         media: item.file_id,
         ...(item.kind === "image_document"
           ? { source_mime_type: item.mime_type, source_file_name: item.file_name }
+          : {}),
+        ...(item.upload_bytes
+          ? {
+              upload_bytes: item.upload_bytes,
+              upload_file_name: item.file_name || item.alias || "media",
+              upload_mime_type: item.mime_type || "application/octet-stream",
+            }
           : {}),
       },
     },
