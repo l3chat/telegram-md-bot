@@ -93,3 +93,17 @@ test("share URL uses stable bot username and referral payload", () => {
     "https://t.me/tgMdFormatter_bot?start=share"
   );
 });
+
+
+test("ZIP document bypasses draft media storage", () => {
+  const message = {
+    document: {
+      file_id: "zip-file-id",
+      file_name: "local_translators_dialog.zip",
+      mime_type: "application/zip",
+    },
+  };
+
+  assert.equal(isZipDocument(message.document), true);
+  assert.equal(detectDraftMedia(message, { items: [] }), null);
+});
