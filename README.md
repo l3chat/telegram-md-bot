@@ -234,7 +234,7 @@ Open the Worker URL in a browser.
 Current build returns:
 
 ```text
-tg-md-bot: OK worker-v1
+tg-md-bot: OK rich-v2
 ```
 
 ## Demo document
