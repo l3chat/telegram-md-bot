@@ -148,9 +148,21 @@ async function sendLocalizedError(chatId, token, locale, error, stats = null) {
   console.error("User-facing bot error", error);
   await trackStat(stats, "errors");
   try {
+    let text = t(locale, errorMessageKey(error));
+
+    if (
+      error instanceof TelegramApiError &&
+      error.method === "sendRichMessage"
+    ) {
+      const description = String(error?.telegram?.description || "").trim();
+      if (description) {
+        text += "\n\nTelegram API: " + description;
+      }
+    }
+
     await tgCall("sendMessage", token, {
       chat_id: chatId,
-      text: t(locale, errorMessageKey(error)),
+      text,
     });
   } catch (sendError) {
     console.error("Failed to send localized error", sendError);
