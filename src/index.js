@@ -242,6 +242,13 @@ function isZipDocument(document) {
   return name.endsWith(".zip") || mime === "application/zip" || mime === "application/x-zip-compressed";
 }
 
+function detectDraftMedia(message, session) {
+  // ZIP is a self-contained document package, not a draft media attachment.
+  // It must reach the ZIP parser below instead of being stored in DraftSession.
+  if (message?.document && isZipDocument(message.document)) return null;
+  return detectIncomingMedia(message, session);
+}
+
 async function downloadTelegramDocumentBytes(token, document) {
   if (
     Number.isFinite(document?.file_size) &&
@@ -1205,7 +1212,7 @@ export default {
     }
 
     const currentSession = await getDraftSession(draftStub);
-    const incomingMedia = detectIncomingMedia(message, currentSession);
+    const incomingMedia = detectDraftMedia(message, currentSession);
 
     if (incomingMedia) {
       await trackStat(env.STATS, "media");
@@ -1321,6 +1328,7 @@ export default {
           userId,
           { namespace: env.SHARES, env, locale }
         );
+        await clearDraftSession(draftStub);
       } catch (error) {
         await sendLocalizedError(
           chatId,
@@ -1417,6 +1425,7 @@ export {
   shareUrl,
   isMarkdownDocument,
   isZipDocument,
+  detectDraftMedia,
   prepareZipDocument,
   sendMarkdown,
   sendPreparedDraft,
