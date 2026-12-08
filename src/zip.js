@@ -212,11 +212,16 @@ function readZipArchive(input, {
     }
 
     const nameBytes = bytes.slice(pos + 46, pos + 46 + nameLength);
-    const name = safeZipPath(new TextDecoder("utf-8").decode(nameBytes));
+    const rawName = new TextDecoder("utf-8").decode(nameBytes);
+    const normalizedRawName = rawName.replace(/\\/g, "/");
+    const isDirectory = normalizedRawName.endsWith("/");
+    const name = safeZipPath(rawName);
 
     pos += 46 + nameLength + extraLength + commentLength;
 
-    if (!name || name.endsWith("/")) continue;
+    // Directory entries in ZIP archives normally have zero bytes and must
+    // never become Rich Message media attachments.
+    if (!name || isDirectory) continue;
 
     if (view.getUint32(localOffset, true) !== 0x04034b50) {
       throw new Error("Invalid ZIP local header");
