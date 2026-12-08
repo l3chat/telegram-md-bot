@@ -134,7 +134,7 @@ Cloudflare-Secrets:
 Health Check:
 
 ```text
-tg-md-bot: OK worker-v1
+tg-md-bot: OK rich-v2
 ```
 
 ## Status
