@@ -134,7 +134,7 @@ npx wrangler deploy
 Health check текущей версии:
 
 ```text
-tg-md-bot: OK worker-v1
+tg-md-bot: OK rich-v2
 ```
 
 ## Лицензия и статус
