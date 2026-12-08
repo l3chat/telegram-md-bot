@@ -69,7 +69,7 @@ import {
   readZipArchive,
 } from "./zip.js";
 
-const BOT_BUILD_VERSION = "worker-v1";
+const BOT_BUILD_VERSION = "rich-v2";
 const MAX_TEXT_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_RICH_MESSAGE_PARTS = 10;
 
