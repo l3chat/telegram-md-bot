@@ -5,7 +5,12 @@ import {
   splitTelegramWithEntities,
   applyEntitiesToMarkdown,
 } from "../src/format.js";
-import { startSource, shareUrl } from "../src/index.js";
+import {
+  startSource,
+  shareUrl,
+  isZipDocument,
+  detectDraftMedia,
+} from "../src/index.js";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
