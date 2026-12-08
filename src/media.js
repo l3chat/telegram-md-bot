@@ -258,7 +258,8 @@ function mediaDescriptor(item, id) {
         ...(item.upload_bytes
           ? {
               upload_bytes: item.upload_bytes,
-              upload_file_name: item.file_name || item.alias || "media",
+              upload_file_name:
+                basename(item.file_name || item.alias || "media") || "media",
               upload_mime_type: item.mime_type || "application/octet-stream",
             }
           : {}),
