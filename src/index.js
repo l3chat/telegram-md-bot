@@ -70,6 +70,9 @@ import {
 } from "./zip.js";
 
 const BOT_BUILD_VERSION = "rich-v2";
+// Telegram Bot API does not expose bot-account creation time.
+// This is the public project/repository creation timestamp.
+const BOT_PROJECT_CREATED_AT = "2026-02-03T07:29:31Z";
 const MAX_TEXT_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_RICH_MESSAGE_PARTS = 10;
 
@@ -1022,6 +1025,8 @@ export default {
           "",
           t(locale, "versionProfile") + ": " + BOT_PUBLIC_CONFIG_VERSION,
           t(locale, "versionBuild") + ": " + BOT_BUILD_VERSION,
+          t(locale, "versionCreated") + ": " +
+            BOT_PROJECT_CREATED_AT.replace("T", " ").replace("Z", " UTC"),
           "@" + BOT_USERNAME,
         ].join("\n"),
       });
