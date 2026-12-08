@@ -91,3 +91,19 @@ test("ZIP package prefers document.md when another text file exists", () => {
   const pkg = prepareZipDocument(zip);
   assert.equal(pkg.markdown, "# Main");
 });
+
+
+test("ZIP directory entries are ignored", () => {
+  const zip = makeZip([
+    { name: "dialog.md", data: encodeText("# Test\n\n![](images/photo.png)") },
+    { name: "images/", data: new Uint8Array([]) },
+    { name: "images/photo.png", data: new Uint8Array([1, 2, 3]) },
+  ]);
+
+  const entries = readZipArchive(zip);
+  assert.deepEqual(
+    entries.map((entry) => entry.name),
+    ["dialog.md", "images/photo.png"]
+  );
+  assert.ok(entries.every((entry) => entry.data.length > 0));
+});
