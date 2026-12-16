@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ShareStore } from "../src/share-store.js";
+import worker from "../src/index.js";
+import { ShareStore, savePreparedShare } from "../src/share-store.js";
 
 class MemoryStorage {
   constructor() { this.map = new Map(); }
@@ -38,4 +39,59 @@ test("ShareStore expires all prepared data on alarm", async () => {
   await store.alarm();
 
   assert.equal(await store.get(), null);
+});
+
+test("topic button returns a copyable inline query for the owner's Rich Message", async (t) => {
+  const store = new ShareStore({ storage: new MemoryStorage() }, {});
+  const shares = {
+    idFromName: (name) => name,
+    get: () => ({ fetch: (url, init) => store.fetch(new Request(url, init)) }),
+  };
+  const env = { BOT_TOKEN: "test-token", SHARES: shares };
+  const from = { id: 42, language_code: "ru" };
+  const richMessage = {
+    markdown: "# Hello\n\n![](tg://photo?id=diagram)",
+    media: [{ id: "diagram", media: { type: "photo", media: "photo-file-id" } }],
+  };
+  const token = await savePreparedShare(shares, env, from.id, richMessage);
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    calls.push({ method: url.split("/").pop(), payload: JSON.parse(init.body) });
+    return Response.json({ ok: true, result: true });
+  });
+  async function deliver(update) {
+    const request = new Request("https://worker.test/", {
+      method: "POST",
+      body: JSON.stringify(update),
+    });
+    const response = await worker.fetch(request, env, {});
+    assert.equal(response.status, 200);
+  }
+
+  const callback = {
+    id: "click",
+    from,
+    message: { chat: { id: 42 } },
+    data: "topic_" + token,
+  };
+  await deliver({ callback_query: callback });
+  assert.deepEqual(calls.map(call => call.method), ["answerCallbackQuery", "sendMessage"]);
+  const reply = calls[1].payload;
+  assert.equal(reply.chat_id, 42);
+  const command = reply.reply_markup.inline_keyboard[0][0].copy_text.text;
+  assert.equal(command, "@tgMdFormatter_bot share_" + token);
+  assert.ok(reply.text.includes(command));
+
+  await deliver({ inline_query: { id: "query", from, query: command.split(" ")[1] } });
+  assert.equal(calls[2].method, "answerInlineQuery");
+  assert.deepEqual(calls[2].payload.results[0].input_message_content.rich_message, richMessage);
+
+  await deliver({ callback_query: { ...callback, from: { id: 99 } } });
+  await store.alarm();
+  await deliver({ callback_query: callback });
+  assert.equal(calls.length, 5);
+  for (const call of calls.slice(3)) {
+    assert.equal(call.method, "answerCallbackQuery");
+    assert.equal(call.payload.show_alert, true);
+  }
 });

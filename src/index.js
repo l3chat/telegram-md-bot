@@ -849,10 +849,11 @@ export default {
         return new Response("OK");
       }
 
+      const shareToken = match[1];
       const prepared = await getPreparedShare(
         env.SHARES,
         env,
-        match[1],
+        shareToken,
         callbackQuery.from?.id
       );
 
@@ -872,30 +873,22 @@ export default {
       const targetChatId = callbackQuery.message?.chat?.id;
       if (!targetChatId) return new Response("OK");
 
-      if (match[1].toLowerCase() === "topic") {
-        const inlineCommand =
-          "@" + BOT_USERNAME + " share_" + match[1];
-
-        await tgCall("sendMessage", env.BOT_TOKEN, {
-          chat_id: targetChatId,
-          text:
-            t(callbackLocale, "topicInstruction") +
-            "\n\n" +
-            inlineCommand,
-          reply_markup: {
-            inline_keyboard: [
-              [
-                {
-                  text: t(callbackLocale, "copyInline"),
-                  copy_text: { text: inlineCommand },
-                },
-              ],
+      const inlineCommand = "@" + BOT_USERNAME + " share_" + shareToken;
+      await tgCall("sendMessage", env.BOT_TOKEN, {
+        chat_id: targetChatId,
+        text: t(callbackLocale, "topicInstruction") + "\n\n" + inlineCommand,
+        reply_markup: {
+          inline_keyboard: [
+            [
+              {
+                text: t(callbackLocale, "copyInline"),
+                copy_text: { text: inlineCommand },
+              },
             ],
-          },
-        });
-        return new Response("OK");
-      }
-
+          ],
+        },
+      });
+      return new Response("OK");
     }
 
     const inlineQuery = update.inline_query;
