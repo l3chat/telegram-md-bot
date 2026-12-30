@@ -195,6 +195,34 @@ test("multipart photo marker survives Rich Message preparation", () => {
   assert.ok(prepared.markdown.includes("tg://photo?id=media_1"));
 });
 
+test("image documents preserve the declared download size and safe filename", () => {
+  const item = detectIncomingMedia({
+    document: {
+      file_id: "image-file-id",
+      file_name: "images/photo.jpg",
+      mime_type: "image/jpeg",
+      file_size: 12345,
+    },
+  });
+  const session = addMediaToSession(emptyMediaSession(), item);
+  const prepared = prepareRichMarkdownMedia("![](images/photo.jpg)", session);
+  assert.equal(prepared.media[0].media.source_file_size, 12345);
+  assert.equal(prepared.media[0].media.source_file_name, "photo.jpg");
+});
+
+test("ambiguous ZIP basenames require an exact file path", () => {
+  const items = ["first/page.png", "second/page.png"].map(file_name => ({
+    file_name, alias: file_name, file_id: file_name, kind: "image_document",
+  }));
+  const prepared = prepareRichMarkdownMedia("![](page.png)\n\n![](first/page.png)", { items });
+  assert.deepEqual(prepared.missing, ["page.png"]);
+  assert.equal(prepared.media.length, 1);
+  assert.equal(prepared.media[0].media.media, "first/page.png");
+  items.unshift({ file_name: "page.png", file_id: "at-root", kind: "image_document" });
+  const root = prepareRichMarkdownMedia("![](page.png)", { items });
+  assert.equal(root.media[0].media.media, "at-root");
+});
+
 
 test("duplicate media file is not appended twice", () => {
   let session = emptyMediaSession();

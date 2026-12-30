@@ -5,11 +5,13 @@ import {
   isHeavyUpdate,
   MAX_RICH_MESSAGE_PARTS,
   MAX_TEXT_FILE_BYTES,
+  MAX_TELEGRAM_FILE_BYTES,
 } from "../src/index.js";
 
 test("public hardening constants are conservative", () => {
   assert.equal(MAX_RICH_MESSAGE_PARTS, 10);
-  assert.equal(MAX_TEXT_FILE_BYTES, 20 * 1024 * 1024);
+  assert.equal(MAX_TEXT_FILE_BYTES, 1024 * 1024);
+  assert.equal(MAX_TELEGRAM_FILE_BYTES, 20 * 1024 * 1024);
 });
 
 test("heavy update classification protects expensive operations", () => {

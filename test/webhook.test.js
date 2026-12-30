@@ -62,3 +62,162 @@ test("a rejected media receipt preserves the draft and acknowledges the webhook"
   assert.equal(stats.errors, 1);
   assert.equal(stats.media, 1);
 });
+
+test("redelivering a stored photo counts the delivery without repeating its side effects", async t => {
+  const { env, calls, deliver } = fixture(t);
+  for (let i = 0; i < 5; i++) assert.equal((await deliver(photo)).status, 200);
+  assert.deepEqual(calls, ["sendMessage"]);
+  const stats = await env.STATS.get("global-stats").instance.snapshot();
+  assert.equal(stats.updates, 5);
+  assert.equal(stats.media, 1);
+  assert.equal(stats.duplicates, 4);
+  assert.equal(stats.unique_updates, 1);
+  assert.equal(stats.repeat_threshold, 1);
+});
+
+test("in-flight duplicate cannot re-send or complete a pending delivery", async t => {
+  let resume, started;
+  const waiting = new Promise(resolve => { started = resolve; });
+  const result = new Promise(resolve => { resume = resolve; });
+  const { calls, deliver } = fixture(t, () => { started(); return result; });
+  const pending = deliver(photo);
+  await waiting;
+  assert.equal((await deliver(photo)).status, 503);
+  resume(Response.json({ ok: true, result: {} }));
+  assert.equal((await pending).status, 200);
+  assert.equal((await deliver(photo)).status, 200);
+  assert.equal(calls.length, 1);
+});
+
+function clock(t) {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  return ms => { now += ms; };
+}
+function failure(code, seconds = 0) {
+  return Response.json({ ok: false, error_code: code, parameters: { retry_after: seconds } }, { status: code });
+}
+
+test("429 defers a multipart delivery and resumes at its first unconfirmed part", async t => {
+  const advance = clock(t);
+  const parts = [];
+  const { env, deliver } = fixture(t, (method, init) => {
+    assert.equal(method, "sendRichMessage");
+    parts.push(JSON.parse(init.body).rich_message.markdown);
+    if (parts.length === 2) return failure(429, 13);
+  });
+  const doc = { text: "A".repeat(22000) + "\n\n" + "B".repeat(20000) };
+  const first = await deliver(doc);
+  assert.equal(first.status, 503);
+  assert.equal(first.headers.get("Retry-After"), "13");
+  advance(12000);
+  assert.equal((await deliver(doc)).status, 503);
+  assert.equal(parts.length, 2);
+  advance(1000);
+  assert.equal((await deliver(doc)).status, 200);
+  assert.equal(parts.length, 3);
+  assert.equal(parts[1], parts[2]);
+  assert.notEqual(parts[0], parts[1]);
+  const stats = await env.STATS.get("global-stats").instance.snapshot();
+  assert.equal(stats.rich_messages, 2);
+  assert.equal(stats.rate_limits, 1);
+});
+
+test("403 ends delivery without fallback, 5xx has a finite retry budget", async t => {
+  const advance = clock(t);
+  const { calls, deliver } = fixture(t, (_, __, calls) => failure(calls.length === 1 ? 403 : 502));
+  for (const status of [200, 200]) assert.equal((await deliver({ text: "a" })).status, status);
+  for (const status of [503, 503, 503, 200, 200]) {
+    assert.equal((await deliver({ text: "b" }, 101)).status, status);
+    advance(10000);
+  }
+  assert.deepEqual(calls, Array(5).fill("sendRichMessage"));
+});
+
+test("a plain-text fallback resumes at the interrupted chunk", async t => {
+  const advance = clock(t);
+  const { calls, deliver } = fixture(t, (method, _, calls) => {
+    if (method === "sendRichMessage") return failure(400);
+    if (calls.length === 3) return failure(500);
+  });
+  const message = { text: "x".repeat(5000) };
+  assert.equal((await deliver(message)).status, 503);
+  advance(1100);
+  assert.equal((await deliver(message)).status, 200);
+  assert.deepEqual(calls, ["sendRichMessage", "sendMessage", "sendMessage", "sendMessage"]);
+});
+
+test("abandoned claims can be reclaimed and finished records expire", async t => {
+  const advance = clock(t);
+  const { env, calls, deliver } = fixture(t);
+  const stub = env.DRAFT_SESSIONS.get("delivery:100");
+  await stub.fetch("https://delivery/claim", { method: "POST", body: "{}" });
+  assert.equal((await deliver(photo)).status, 503);
+  advance(121000);
+  assert.equal((await deliver(photo)).status, 200);
+  assert.equal(calls.length, 1);
+  advance(86400001);
+  assert.ok(stub.storage.alarm <= Date.now());
+  await stub.instance.alarm();
+  assert.equal(await stub.storage.get("delivery"), undefined);
+});
+
+test("owner commands and detailed stats require matching private sender and chat", async t => {
+  const replies = [];
+  const { env, deliver } = fixture(t, (method, init) => replies.push(JSON.parse(init.body).text) && Response.json({ ok: true }));
+  await deliver({ text: "/security" }, 1);
+  env.ADMIN_USER_ID = "21";
+  await deliver({ text: "/syncprofile", from: { id: 22 } }, 2);
+  await deliver({ text: "/diagnostics", chat: { id: 21, type: "group" } }, 3);
+  assert.equal(replies.length, 0);
+  await deliver({ text: "/stats", from: { id: 22 } }, 4);
+  assert.doesNotMatch(replies[0], /updates|errors|monitor|diagnostics|media/i);
+  await deliver({ text: "/stats" }, 5);
+  await deliver({ text: "/security" }, 6);
+  await deliver({ text: "/diagnostics" }, 7);
+  assert.equal(replies.length, 4);
+  for (const reply of replies.slice(1)) {
+    assert.match(reply, /unique_updates/);
+    assert.ok(!reply.includes(env.WEBHOOK_SECRET));
+  }
+});
+
+test("reject unauthenticated, malformed and oversized webhook requests before processing", async t => {
+  const { env, calls } = fixture(t);
+  const post = (body, secret = "test-secret") => worker.fetch(new Request("https://test/", {
+    method: "POST", headers: { "X-Telegram-Bot-Api-Secret-Token": secret }, body,
+  }), env, {});
+  assert.equal((await post("{}", "wrong")).status, 403);
+  assert.equal((await post("{")).status, 400);
+  assert.equal((await post("{}")).status, 400);
+  assert.equal((await post("x".repeat(1048577))).status, 413);
+  delete env.WEBHOOK_SECRET;
+  assert.equal((await post("{}")).status, 503);
+  assert.equal(calls.length, 0);
+});
+
+test("public health redacts Telegram diagnostics and scheduled checks retain only aggregates", async t => {
+  const { env } = fixture(t, () => Response.json({ ok: true, result: {
+    url: "https://private.invalid/", pending_update_count: 7, last_error_message: "sensitive",
+  } }));
+  for (const path of ["telegram", "webhook"]) {
+    const res = await worker.fetch(new Request("https://test/health/" + path), env, {});
+    assert.deepEqual(await res.json(), { ok: true });
+  }
+  let pending;
+  worker.scheduled({}, env, { waitUntil: p => { pending = p; } });
+  const result = await pending;
+  assert.equal(result.pending, 7);
+  assert.doesNotMatch(JSON.stringify(result), /private|sensitive/);
+});
+
+test("ZIP throttling and oversized Markdown stop before download", async t => {
+  const { env, calls, deliver } = fixture(t);
+  env.ZIP_RATE_LIMITER = { limit: async () => ({ success: false }) };
+  await deliver({ document: { file_name: "test.zip", file_id: "z" } });
+  await deliver({ document: { file_name: "test.md", file_id: "m", file_size: 1048577 } }, 101);
+  assert.deepEqual(calls, ["sendMessage", "sendMessage"]);
+  const stats = await env.STATS.get("global-stats").instance.snapshot();
+  assert.equal(stats.rejected, 1);
+  assert.equal(stats.invalid_documents, 1);
+});

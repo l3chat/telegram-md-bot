@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import worker from "../src/index.js";
+import worker, { DraftSession } from "../src/index.js";
 import { ShareStore, savePreparedShare } from "../src/share-store.js";
 
 class MemoryStorage {
@@ -47,7 +47,21 @@ test("topic button returns a copyable inline query for the owner's Rich Message"
     idFromName: (name) => name,
     get: () => ({ fetch: (url, init) => store.fetch(new Request(url, init)) }),
   };
-  const env = { BOT_TOKEN: "test-token", SHARES: shares };
+  const env = { BOT_TOKEN: "test-token", SHARES: shares, WEBHOOK_SECRET: "test" };
+  const deliveries = new Map();
+  env.DRAFT_SESSIONS = {
+    idFromName: name => name,
+    get(name) {
+      if (!deliveries.has(name)) {
+        const session = new DraftSession({
+          storage: new MemoryStorage(), blockConcurrencyWhile: fn => fn(),
+        }, env);
+        deliveries.set(name, { fetch: (url, init) => session.fetch(new Request(url, init)) });
+      }
+      return deliveries.get(name);
+    },
+  };
+  let updateId = 0;
   const from = { id: 42, language_code: "ru" };
   const richMessage = {
     markdown: "# Hello\n\n![](tg://photo?id=diagram)",
@@ -62,7 +76,8 @@ test("topic button returns a copyable inline query for the owner's Rich Message"
   async function deliver(update) {
     const request = new Request("https://worker.test/", {
       method: "POST",
-      body: JSON.stringify(update),
+      headers: { "content-type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "test" },
+      body: JSON.stringify({ ...update, update_id: ++updateId }),
     });
     const response = await worker.fetch(request, env, {});
     assert.equal(response.status, 200);

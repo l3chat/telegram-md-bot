@@ -5,3 +5,21 @@
 - Reproduced duplicate counting on repeated deliveries after a failed receipt. The original cause cannot be attributed from aggregate data alone.
 - Verify receipt failures, webhook readiness and production queue before enforcing webhook authentication. Keep incident details and identifiers out of the public repository.
 - Next steps include durable delivery tracking, bounded retries, access control, resource limits, monitoring and release verification.
+
+## Stage 1
+- Namespace delivery records separately from drafts. Acknowledge finished deliveries, defer concurrent arrivals and reclaim abandoned leases. Retain confirmation markers for 24 hours.
+- Regression checks cover repeated media, simultaneous requests and rejected receipts.
+
+## Stage 2
+- Resume confirmed Rich Message parts and text fallback chunks. Defer transient failures with bounded retries and respect Telegram retry delays. Do not retry 403.
+- An external send and a local acknowledgement cannot be committed together. An interruption between them still permits a duplicate.
+- The dependency lock update passed CI with the tracked history pattern check.
+
+## Stages 3–6
+- Confirmed webhook secret readiness before enforcement. Restricted owner commands and public diagnostics.
+- Added bounded downloads, ZIP validation, load limits and revision-aware album recovery.
+- Preserved cumulative statistics. Added rolling counters and a five-minute scheduled check. Private notifications require operator opt-in.
+
+## Stage 7
+- Local suite passed 93 tests. Updated help, privacy and README in five languages.
+- CI, production smoke and release status are recorded in GitHub Actions. Cloudflare reports the build on the merge commit. See RECOVERY.md for fallback steps.

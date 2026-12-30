@@ -120,6 +120,7 @@ function detectIncomingMedia(message) {
       kind: imageAsFile ? "image_document" : "document",
       file_id: document.file_id,
       file_unique_id: document.file_unique_id || null,
+      ...(Number.isSafeInteger(document.file_size) ? { file_size: document.file_size } : {}),
       file_name: document.file_name || null,
       alias: sanitizeAlias(document.file_name) || null,
       mime_type: mimeType,
@@ -200,20 +201,27 @@ function touchSession(session, message) {
 
 function makeLookup(session) {
   const lookup = new Map();
+  const shortNames = new Map();
 
   for (const item of session?.items || []) {
-    const candidates = [
-      item.alias,
-      basename(item.alias),
-      item.file_name,
-      basename(item.file_name),
-    ].filter(Boolean);
-
-    for (const candidate of candidates) {
-      lookup.set(normalizeRef(candidate), item);
+    for (const candidate of [item.alias, item.file_name]) {
+      if (!candidate) continue;
+      const path = normalizeRef(candidate);
+      if (!lookup.has(path)) lookup.set(path, item);
+      const short = basename(path);
+      if (shortNames.has(short) && shortNames.get(short) !== item) {
+        shortNames.set(short, null);
+      } else {
+        shortNames.set(short, item);
+      }
     }
   }
 
+  // An exact path always wins. Only offer the basename as a shortcut when it
+  // uniquely identifies a file, regardless of ZIP directory order.
+  for (const [name, item] of shortNames) {
+    if (item && !lookup.has(name)) lookup.set(name, item);
+  }
   return lookup;
 }
 
@@ -253,7 +261,11 @@ function mediaDescriptor(item, id) {
         type: mediaType,
         media: item.file_id,
         ...(item.kind === "image_document"
-          ? { source_mime_type: item.mime_type, source_file_name: item.file_name }
+          ? {
+              source_mime_type: item.mime_type,
+              source_file_name: item.file_name && basename(item.file_name),
+              ...(Number.isSafeInteger(item.file_size) ? { source_file_size: item.file_size } : {}),
+            }
           : {}),
         ...(item.upload_bytes
           ? {
@@ -354,7 +366,7 @@ function prepareRichMarkdownMedia(
       if (!descriptor) continue;
       used.add(item);
       if (identity) usedIdentities.add(identity);
-      const caption = defaultCaption(item).replace(/"/g, "'");
+      const caption = defaultCaption(item).replace(/[\x00-\x1f\x7f]/g, " ").replace(/"/g, "'");
       blocks.push(
         '![](tg://' +
           descriptor.scheme +

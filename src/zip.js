@@ -1,6 +1,9 @@
-import { inflateRawSync } from "node:zlib";
+import * as zlib from "node:zlib";
 
 function crc32(bytes) {
+  // Workers and recent Node versions provide a native checksum. Keep Node 20
+  // compatibility for the project's CI and older local installations.
+  if (typeof zlib.crc32 === "function") return zlib.crc32(bytes);
   let crc = 0xffffffff;
   for (const byte of bytes) {
     crc ^= byte;
@@ -147,7 +150,8 @@ function findEndOfCentralDirectory(bytes) {
       bytes[i] === 0x50 &&
       bytes[i + 1] === 0x4b &&
       bytes[i + 2] === 0x05 &&
-      bytes[i + 3] === 0x06
+      bytes[i + 3] === 0x06 &&
+      i + 22 + bytes[i + 20] + 256 * bytes[i + 21] === bytes.length
     ) {
       return i;
     }
@@ -157,10 +161,11 @@ function findEndOfCentralDirectory(bytes) {
 
 function safeZipPath(name) {
   const normalized = String(name || "").replace(/\\/g, "/");
-  if (!normalized || normalized.startsWith("/") || /^[A-Za-z]:\//.test(normalized)) {
+  if (!normalized || normalized.startsWith("/") || /^[A-Za-z]:/.test(normalized) ||
+      /[\x00-\x1f\x7f]/.test(normalized)) {
     throw new Error("Unsafe ZIP path");
   }
-  const parts = normalized.split("/").filter(Boolean);
+  const parts = normalized.split("/").filter(part => part && part !== ".");
   if (parts.some((part) => part === "..")) {
     throw new Error("Unsafe ZIP path");
   }
@@ -183,14 +188,21 @@ function readZipArchive(input, {
   const centralOffset = view.getUint32(eocd + 16, true);
 
   if (totalEntries > maxEntries) throw new Error("ZIP contains too many files");
-  if (centralOffset + centralSize > bytes.length) throw new Error("Invalid ZIP directory");
+  const centralEnd = centralOffset + centralSize;
+  if (centralEnd > eocd) throw new Error("Invalid ZIP directory");
+  if (view.getUint32(eocd + 4, true) !== 0 || view.getUint16(eocd + 8, true) !== totalEntries) {
+    throw new Error("Multi-disk ZIP files are not supported");
+  }
 
-  const entries = [];
+  // Validate the entire directory and reserve the total output budget before
+  // decompressing anything. Local headers may use data descriptors.
+  const files = [];
+  const names = new Set();
   let pos = centralOffset;
-  let totalUncompressed = 0;
+  let remainingBytes = maxUncompressedBytes;
 
   for (let index = 0; index < totalEntries; index += 1) {
-    if (view.getUint32(pos, true) !== 0x02014b50) {
+    if (pos + 46 > centralEnd || view.getUint32(pos, true) !== 0x02014b50) {
       throw new Error("Invalid ZIP central directory");
     }
 
@@ -211,19 +223,31 @@ function readZipArchive(input, {
       throw new Error("ZIP compression ratio is too high");
     }
 
-    const nameBytes = bytes.slice(pos + 46, pos + 46 + nameLength);
+    const next = pos + 46 + nameLength + extraLength + commentLength;
+    if (next > centralEnd) throw new Error("Invalid ZIP directory entry");
+    const nameBytes = bytes.subarray(pos + 46, pos + 46 + nameLength);
     const rawName = new TextDecoder("utf-8").decode(nameBytes);
     const normalizedRawName = rawName.replace(/\\/g, "/");
     const isDirectory = normalizedRawName.endsWith("/");
     const name = safeZipPath(rawName);
 
-    pos += 46 + nameLength + extraLength + commentLength;
+    pos = next;
 
     // Directory entries in ZIP archives normally have zero bytes and must
     // never become Rich Message media attachments.
     if (!name || isDirectory) continue;
 
-    if (view.getUint32(localOffset, true) !== 0x04034b50) {
+    if (names.has(name)) throw new Error("Duplicate ZIP path");
+    names.add(name);
+    if (uncompressedSize > remainingBytes) throw new Error("ZIP expands beyond the allowed size");
+    remainingBytes -= uncompressedSize;
+    if (method === 0 && compressedSize !== uncompressedSize) throw new Error("ZIP size mismatch");
+    if (
+      localOffset + 30 > centralOffset ||
+      view.getUint32(localOffset, true) !== 0x04034b50 ||
+      view.getUint16(localOffset + 6, true) !== flags ||
+      view.getUint16(localOffset + 8, true) !== method
+    ) {
       throw new Error("Invalid ZIP local header");
     }
 
@@ -231,27 +255,31 @@ function readZipArchive(input, {
     const localExtraLength = view.getUint16(localOffset + 28, true);
     const dataStart = localOffset + 30 + localNameLength + localExtraLength;
     const dataEnd = dataStart + compressedSize;
-    if (dataEnd > bytes.length) throw new Error("Invalid ZIP entry data");
-
-    const compressed = bytes.slice(dataStart, dataEnd);
-    let data;
-    if (method === 0) {
-      data = compressed;
-    } else {
-      const inflated = inflateRawSync(compressed);
-      data = inflated instanceof Uint8Array ? inflated : new Uint8Array(inflated);
+    if (dataEnd > centralOffset) throw new Error("Invalid ZIP entry data");
+    if (localNameLength !== nameLength ||
+        !nameBytes.every((byte, i) => byte === bytes[localOffset + 30 + i])) {
+      throw new Error("Inconsistent ZIP filename");
     }
-
-    if (data.length !== uncompressedSize) throw new Error("ZIP size mismatch");
-    if (crc32(data) !== expectedCrc) throw new Error("ZIP CRC mismatch");
-
-    totalUncompressed += data.length;
-    if (totalUncompressed > maxUncompressedBytes) {
-      throw new Error("ZIP expands beyond the allowed size");
-    }
-
-    entries.push({ name, data });
+    files.push({ name, localOffset, dataStart, dataEnd, method, uncompressedSize, expectedCrc });
   }
 
-  return entries;
+  // Preserve central directory order for the caller, even if the files occur
+  // in a different order on disk.
+  let previousEnd = 0;
+  for (const file of [...files].sort((a, b) => a.localOffset - b.localOffset)) {
+    if (file.localOffset < previousEnd) throw new Error("Overlapping ZIP entries");
+    previousEnd = file.dataEnd;
+  }
+
+  return files.map(({ name, dataStart, dataEnd, method, uncompressedSize, expectedCrc }) => {
+    const compressed = bytes.subarray(dataStart, dataEnd);
+    // maxOutputLength is enforced by zlib during inflation, including when
+    // the directory understates an entry's size. Its minimum is one byte.
+    const data = method === 0
+      ? compressed
+      : zlib.inflateRawSync(compressed, { maxOutputLength: Math.max(1, uncompressedSize) });
+    if (data.length !== uncompressedSize) throw new Error("ZIP size mismatch");
+    if (crc32(data) !== expectedCrc) throw new Error("ZIP CRC mismatch");
+    return { name, data };
+  });
 }

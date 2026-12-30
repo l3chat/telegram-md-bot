@@ -2,19 +2,28 @@ const DEFAULT_RICH_MESSAGE_LIMIT = 30000;
 const TELEGRAM_RICH_MESSAGE_LIMIT = 32768;
 
 function richLength(value) {
-  return Array.from(String(value || "")).length;
-}
-
-function sliceRich(value, start, end) {
-  return Array.from(String(value || "")).slice(start, end).join("");
+  // Count Unicode code points without allocating a full character array.
+  const text = String(value || "");
+  let count = 0;
+  for (let i = 0; i < text.length; count++) {
+    i += text.codePointAt(i) > 0xffff ? 2 : 1;
+  }
+  return count;
 }
 
 function splitLongLine(line, limit) {
-  const chars = Array.from(line);
   const parts = [];
-  for (let i = 0; i < chars.length; i += limit) {
-    parts.push(chars.slice(i, i + limit).join(""));
+  let start = 0;
+  let count = 0;
+  for (let end = 0; end < line.length;) {
+    end += line.codePointAt(end) > 0xffff ? 2 : 1;
+    if (++count >= limit) {
+      parts.push(line.slice(start, end));
+      start = end;
+      count = 0;
+    }
   }
+  if (start < line.length) parts.push(line.slice(start));
   return parts;
 }
 
@@ -22,21 +31,25 @@ function splitByLines(text, limit) {
   const lines = String(text || "").split(/(?<=\n)/);
   const parts = [];
   let current = "";
+  let currentLength = 0;
 
   const flush = () => {
     if (current) parts.push(current);
     current = "";
+    currentLength = 0;
   };
 
   for (const line of lines) {
-    if (richLength(line) > limit) {
+    const length = richLength(line);
+    if (length > limit) {
       flush();
       parts.push(...splitLongLine(line, limit));
       continue;
     }
 
-    if (current && richLength(current + line) > limit) flush();
+    if (currentLength + length > limit) flush();
     current += line;
+    currentLength += length;
   }
 
   flush();
@@ -83,6 +96,9 @@ function splitFencedCode(block, limit) {
   if (!info) return null;
 
   const wrapperCost = richLength(info.opening) + richLength("\n" + info.closing);
+  // Avoid multiplying an oversized header across every chunk. Such a fence
+  // cannot wrap even a minimum-sized code fragment, so retain the raw text.
+  if (wrapperCost + 64 > limit) return null;
   const bodyLimit = Math.max(64, limit - wrapperCost - 16);
   const bodyParts = splitByLines(info.body, bodyLimit);
 
@@ -95,7 +111,7 @@ function extractAtomicBlocks(markdown) {
   const lines = String(markdown || "").split("\n");
   const blocks = [];
   let current = [];
-  let fence = null;
+  let closingFence = null;
   let math = false;
   let detailsDepth = 0;
 
@@ -106,25 +122,24 @@ function extractAtomicBlocks(markdown) {
   };
 
   for (const line of lines) {
-    const fenceMatch = line.match(/^\s*(`{3,}|~{3,})/);
-
-    if (!fence && !math && detailsDepth === 0 && line.trim() === "") {
+    if (!closingFence && !math && detailsDepth === 0 && line.trim() === "") {
       flush();
       continue;
     }
 
     current.push(line);
 
-    if (fence) {
-      const closing = new RegExp(
-        "^\\s*" + fence[0] + "{" + fence.length + ",}\\s*$"
-      );
-      if (closing.test(line)) fence = null;
+    if (closingFence) {
+      if (closingFence.test(line)) closingFence = null;
       continue;
     }
 
+    const fenceMatch = line.match(/^\s*(`{3,}|~{3,})/);
     if (fenceMatch) {
-      fence = fenceMatch[1];
+      const fence = fenceMatch[1];
+      closingFence = new RegExp(
+        "^\\s*" + fence[0] + "{" + fence.length + ",}\\s*$"
+      );
       continue;
     }
 
@@ -164,10 +179,13 @@ function splitRichMarkdown(markdown, limit = DEFAULT_RICH_MESSAGE_LIMIT) {
   const blocks = extractAtomicBlocks(markdown);
   const chunks = [];
   let current = "";
+  let currentLength = 0;
 
   const flush = () => {
-    if (current.trim()) chunks.push(current.trim());
+    const trimmed = current.trim();
+    if (trimmed) chunks.push(trimmed);
     current = "";
+    currentLength = 0;
   };
 
   const append = (block) => {
@@ -179,21 +197,18 @@ function splitRichMarkdown(markdown, limit = DEFAULT_RICH_MESSAGE_LIMIT) {
     if (
       current &&
       /^#{1,2}\s+/.test(block) &&
-      richLength(current) >= Math.floor(safeLimit * 0.75)
+      currentLength >= Math.floor(safeLimit * 0.75)
     ) {
       flush();
     }
 
-    const candidate = current ? current + "\n\n" + block : block;
-    if (richLength(candidate) <= safeLimit) {
-      current = candidate;
-      return;
-    }
-
-    flush();
-
-    if (richLength(block) <= safeLimit) {
-      current = block;
+    // Measure each block once. Recounting the whole candidate for every
+    // short paragraph makes even small files expensive to process.
+    const length = richLength(block);
+    if (current && currentLength + 2 + length > safeLimit) flush();
+    if (length <= safeLimit) {
+      currentLength += (current ? 2 : 0) + length;
+      current += (current ? "\n\n" : "") + block;
       return;
     }
 

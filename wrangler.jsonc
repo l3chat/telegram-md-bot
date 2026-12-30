@@ -49,6 +49,30 @@
         "limit": 1,
         "period": 60
       }
+    },
+    {
+      "name": "ZIP_RATE_LIMITER",
+      "namespace_id": "202610094",
+      "simple": {
+        "limit": 6,
+        "period": 60
+      }
+    },
+    {
+      "name": "LOAD_RATE_LIMITER",
+      "namespace_id": "202610095",
+      "simple": {
+        "limit": 300,
+        "period": 60
+      }
+    },
+    {
+      "name": "HEALTH_RATE_LIMITER",
+      "namespace_id": "202610096",
+      "simple": {
+        "limit": 30,
+        "period": 60
+      }
     }
   ],
   "migrations": [
@@ -79,5 +103,10 @@
   ],
   "version_metadata": {
     "binding": "CF_VERSION_METADATA"
+  },
+  "triggers": {
+    "crons": [
+      "*/5 * * * *"
+    ]
   }
 }

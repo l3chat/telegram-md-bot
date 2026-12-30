@@ -25,9 +25,15 @@ Draft state is deleted:
 
 Media binaries are **not copied into Durable Object storage**. Telegram-hosted file references are used instead.
 
-## Usage statistics
+The bot unpacks ZIP files in memory. It keeps no archive bytes in Durable Objects. For inline sharing it stores the prepared message, including text and file references, and a hash of the sender’s ID for 24 hours.
 
-For aggregate usage statistics (`/stats`), the bot stores only a salted SHA-256 hash of the user identifier together with the last-seen time for up to 30 days. Message content is not included in these statistics. Aggregate counters include incoming updates, Rich Messages, media events, and errors.
+To recognize repeat deliveries, a separate Durable Object for each `update_id` stores attempt counts, status and confirmed steps for 24 hours after the last processing attempt.
+
+## Usage statistics and monitoring
+
+Active-user statistics use a salted SHA-256 hash of the user ID, last activity, first start time, first referral source and whether a Rich Message was created. Records older than 30 days are removed on the next user activity. Aggregate counters persist without message content.
+
+Public `/stats` shows active user counts and the total number of Rich Messages. Only the owner can view detailed statistics in a private chat or opt in to receive operational alerts there.
 
 ## Use of data
 
