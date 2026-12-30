@@ -1,3 +1,5 @@
+import { readLimitedBytes } from "./download.js";
+import { isAdmin, operationalReport } from "./admin.js";
 import { renewLease, withDelivery, countOnce, confirm, confirmed, recordFailure, isPermanent } from "./delivery.js";
 import {
   markdownToEntities,
@@ -30,7 +32,7 @@ import {
   scheduleAlbumFinalize,
 } from "./draft-session.js";
 import {
-  splitRichMessage,
+  splitRichMessage, richLength, DEFAULT_RICH_MESSAGE_LIMIT,
 } from "./rich-split.js";
 import {
   BOT_PUBLIC_CONFIG_VERSION,
@@ -55,6 +57,7 @@ import {
   StatsStore,
   trackStat,
   getStats,
+  runMonitor,
 } from "./stats-store.js";
 import {
   BOT_USERNAME,
@@ -69,8 +72,10 @@ import {
   readZipArchive,
 } from "./zip.js";
 
-const BOT_BUILD_VERSION = "rich-v2";
-const MAX_TEXT_FILE_BYTES = 20 * 1024 * 1024;
+const BOT_BUILD_VERSION = "rich-v2.1";
+const MAX_TELEGRAM_FILE_BYTES = 20 * 1024 * 1024;
+const MAX_TEXT_FILE_BYTES = 1024 * 1024;
+const MAX_UPLOAD_BYTES = 40 * 1024 * 1024;
 const MAX_RICH_MESSAGE_PARTS = 10;
 
 class BotOperationError extends Error {
@@ -106,6 +111,8 @@ async function tgCall(method, token, payload) {
 }
 
 function errorMessageKey(error) {
+  if (error?.code === "MEDIA_TOO_LARGE") return "platformLimitError";
+  if (error?.code === "TEXT_INVALID") return "textDocumentReadFailed";
   if (error?.code === "TEXT_FILE_TOO_LARGE") return "textFileTooLarge";
   if (error?.code === "DOCUMENT_TOO_LONG") return "documentTooLong";
   if (error?.code === "ZIP_INVALID") return "zipInvalid";
@@ -253,46 +260,35 @@ function detectDraftMedia(message, session) {
   return detectIncomingMedia(message, session);
 }
 
-async function downloadTelegramDocumentBytes(token, document) {
-  if (
-    Number.isFinite(document?.file_size) &&
-    document.file_size > MAX_TEXT_FILE_BYTES
-  ) {
-    throw new BotOperationError(
-      "ZIP_TOO_LARGE",
-      "ZIP file exceeds Telegram getFile limit"
-    );
+async function downloadFile(token, id, declared, limit, code) {
+  const tooLarge = () => new BotOperationError(code, "Upload exceeds size limit");
+  if (declared > limit) throw tooLarge();
+  const info = (await tgCall("getFile", token, { file_id: id })).result;
+  if (info?.file_size > limit) throw tooLarge();
+  if (!info?.file_path) throw new Error("Missing file path");
+  await renewLease();
+  const response = await fetch("https://api.telegram.org/file/bot" + token + "/" + info.file_path,
+    { signal: AbortSignal.timeout(25_000), redirect: "error" });
+  if (!response.ok) throw new TelegramApiError("download", { error_code: response.status });
+  try {
+    return await readLimitedBytes(response, limit);
+  } catch (error) {
+    if (error.code === "TEXT_FILE_TOO_LARGE") throw tooLarge();
+    throw error;
   }
+}
 
-  const fileInfo = await tgCall("getFile", token, { file_id: document.file_id });
-  const filePath = fileInfo.result?.file_path;
-  if (!filePath) throw new Error("Telegram did not return file_path");
-
-  const url = "https://api.telegram.org/file/bot" + token + "/" + filePath;
-  const r = await fetch(url);
-  if (!r.ok) throw new Error("document download failed: HTTP " + r.status);
-  return new Uint8Array(await r.arrayBuffer());
+function downloadTelegramDocumentBytes(token, document) {
+  return downloadFile(token, document.file_id, document.file_size, MAX_TELEGRAM_FILE_BYTES, "ZIP_TOO_LARGE");
 }
 
 async function downloadTelegramDocument(token, document) {
-  if (
-    Number.isFinite(document?.file_size) &&
-    document.file_size > MAX_TEXT_FILE_BYTES
-  ) {
-    throw new BotOperationError(
-      "TEXT_FILE_TOO_LARGE",
-      "Text file exceeds Telegram getFile limit"
-    );
+  const bytes = await downloadFile(token, document.file_id, document.file_size, MAX_TEXT_FILE_BYTES, "TEXT_FILE_TOO_LARGE");
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new BotOperationError("TEXT_INVALID", "Expected UTF-8");
   }
-
-  const fileInfo = await tgCall("getFile", token, { file_id: document.file_id });
-  const filePath = fileInfo.result?.file_path;
-  if (!filePath) throw new Error("Telegram did not return file_path");
-
-  const url = `https://api.telegram.org/file/bot${token}/${filePath}`;
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`document download failed: HTTP ${r.status}`);
-  return r.text();
 }
 
 async function sendRichMessagePart(token, chatId, part) {
@@ -316,29 +312,17 @@ async function sendRichMessagePart(token, chatId, part) {
 
   const richMedia = [];
   let uploadIndex = 0;
+  let remaining = MAX_UPLOAD_BYTES;
 
   for (const item of part.media) {
     const rawType = String(item?.media?.type || "");
 
     if (rawType === "photo_from_document") {
-      const fileInfo = await tgCall("getFile", token, {
-        file_id: item.media.media,
-      });
-      const filePath = fileInfo.result?.file_path;
-      if (!filePath) {
-        throw new Error("Telegram did not return file_path for image document");
-      }
-
-      const fileResponse = await fetch(
-        "https://api.telegram.org/file/bot" + token + "/" + filePath
-      );
-      if (!fileResponse.ok) {
-        throw new Error(
-          "Image document download failed: HTTP " + fileResponse.status
-        );
-      }
-
-      const blob = await fileResponse.blob();
+      const bytes = await downloadFile(token, item.media.media, item.media.source_file_size,
+        Math.min(remaining, MAX_TELEGRAM_FILE_BYTES), "MEDIA_TOO_LARGE");
+      if (!bytes.length) throw new BotOperationError("ZIP_INVALID", "Empty media");
+      remaining -= bytes.length;
+      const blob = new Blob([bytes], { type: item.media.source_mime_type || "application/octet-stream" });
       const field = "rm_upload_" + uploadIndex++;
       const fileName =
         item.media.source_file_name ||
@@ -367,6 +351,10 @@ async function sendRichMessagePart(token, chatId, part) {
         throw new Error("ZIP media upload bytes are missing");
       }
 
+      if (!bytes.length || bytes.length > remaining) {
+        throw new BotOperationError("MEDIA_TOO_LARGE", "Invalid media size");
+      }
+      remaining -= bytes.length;
       const field = "rm_upload_" + uploadIndex++;
       const blob = new Blob(
         [bytes],
@@ -560,6 +548,9 @@ function prepareZipDocument(bytes) {
   }
 
   const textEntry = chooseZipTextEntry(entries);
+  if (textEntry.data.length > MAX_TEXT_FILE_BYTES) {
+    throw new BotOperationError("TEXT_FILE_TOO_LARGE", "ZIP text too large");
+  }
   let markdown;
   try {
     markdown = new TextDecoder("utf-8", { fatal: true }).decode(textEntry.data);
@@ -570,8 +561,9 @@ function prepareZipDocument(bytes) {
     );
   }
 
+  if (!markdown.trim()) throw new BotOperationError("ZIP_NO_TEXT", "Empty ZIP text");
   const items = entries
-    .filter((entry) => entry !== textEntry)
+    .filter((entry) => entry !== textEntry && entry.data.length > 0)
     .map((entry, index) => ({
       kind: kindFromZipName(entry.name),
       file_id: "zip:" + index,
@@ -632,6 +624,10 @@ async function sendMarkdown(
 ) {
   if (!markdown?.trim()) return;
 
+  const characters = richLength(markdown);
+  if (characters > MAX_RICH_MESSAGE_PARTS * DEFAULT_RICH_MESSAGE_LIMIT) {
+    throw new BotOperationError("DOCUMENT_TOO_LONG", "Document exceeds message limit", { characters });
+  }
   const parts = splitRichMessage(markdown, media);
 
   if (parts.length > MAX_RICH_MESSAGE_PARTS) {
@@ -640,7 +636,7 @@ async function sendMarkdown(
       "Document would produce " + parts.length + " Rich Messages",
       {
         parts: parts.length,
-        characters: Array.from(String(markdown || "")).length,
+        characters,
       }
     );
   }
@@ -772,6 +768,10 @@ async function sendPreparedDraft(
 }
 
 export default {
+  scheduled(controller, env, ctx) {
+    ctx.waitUntil(runMonitor(env));
+  },
+
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
@@ -795,48 +795,40 @@ export default {
       }
 
       if (url.pathname === "/health/webhook") {
-        return Response.json({ ready: Boolean(env.WEBHOOK_SECRET && env.BOT_TOKEN) });
+        const ok = Boolean(env.WEBHOOK_SECRET && env.BOT_TOKEN);
+        return Response.json({ ok }, { status: ok ? 200 : 503 });
       }
 
       if (url.pathname === "/health/telegram") {
+        if (!await consumeLimiter(env.HEALTH_RATE_LIMITER, "health")) {
+          return Response.json({ ok: false }, { status: 429 });
+        }
         try {
-          const me = await tgCall("getMe", env.BOT_TOKEN, {});
-          const webhook = await tgCall("getWebhookInfo", env.BOT_TOKEN, {});
-          return Response.json({
-            ok: true,
-            bot: {
-              id: me.result?.id,
-              username: me.result?.username,
-            },
-            webhook: {
-              url_set: Boolean(webhook.result?.url),
-              pending_update_count: webhook.result?.pending_update_count || 0,
-              last_error_date: webhook.result?.last_error_date || null,
-              last_error_message: webhook.result?.last_error_message || null,
-            },
-          });
-        } catch (error) {
-          console.error("Telegram health check failed", error?.name);
-          return Response.json(
-            { ok: false, error: String(error?.message || error) },
-            { status: 503 }
-          );
+          const info = await tgCall("getWebhookInfo", env.BOT_TOKEN, {});
+          const ok = Boolean(info.result?.url && env.WEBHOOK_SECRET);
+          return Response.json({ ok }, { status: ok ? 200 : 503 });
+        } catch {
+          return Response.json({ ok: false }, { status: 503 });
         }
       }
 
       return new Response("Not found", { status: 404 });
     }
 
-    if (request.method !== "POST") return new Response("OK");
-
-    if (env.WEBHOOK_SECRET) {
-      const secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token");
-      if (!secret || secret !== env.WEBHOOK_SECRET) {
-        return new Response("Forbidden", { status: 403 });
-      }
+    if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
+    if (!env.WEBHOOK_SECRET || !env.BOT_TOKEN) {
+      return new Response("Service unavailable", { status: 503 });
     }
+    const secret = request.headers.get("X-Telegram-Bot-Api-Secret-Token");
+    if (secret !== env.WEBHOOK_SECRET) return new Response("Forbidden", { status: 403 });
 
-    const update = await request.json();
+    let update;
+    try {
+      const bytes = await readLimitedBytes(request, 1024 * 1024);
+      update = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    } catch (error) {
+      return new Response("Invalid request", { status: error.code === "TEXT_FILE_TOO_LARGE" ? 413 : 400 });
+    }
 
     if (!Number.isSafeInteger(update?.update_id) || update.update_id < 0) {
       return new Response("Invalid update", { status: 400 });
@@ -855,6 +847,24 @@ export default {
 };
 
 async function processUpdate(update, env, url) {
+    const actor = update.message || update.callback_query || update.inline_query;
+    const limiterKey = rateLimitKey(actor);
+    if (!confirmed("admitted")) {
+      const general = await consumeLimiter(env.USER_RATE_LIMITER, limiterKey);
+      const heavy = update.message && isHeavyUpdate(update.message);
+      const zip = isZipDocument(update.message?.document);
+      if (!general || (heavy && !await consumeLimiter(env.HEAVY_RATE_LIMITER, limiterKey)) ||
+          (zip && !await consumeLimiter(env.ZIP_RATE_LIMITER, limiterKey)) ||
+          (heavy && !await consumeLimiter(env.LOAD_RATE_LIMITER, "heavy"))) {
+        await countOnce(env.STATS, "rejected");
+        if (actor.chat?.id) {
+          await notifyRateLimited(env, actor.chat.id, localeFromMessage(actor), limiterKey,
+            general ? "heavyRateLimited" : "rateLimited");
+        }
+        return new Response("OK");
+      }
+      await confirm("admitted");
+    }
     const callbackQuery = update.callback_query;
     if (callbackQuery) {
       const data = String(callbackQuery.data || "");
@@ -986,6 +996,18 @@ async function processUpdate(update, env, url) {
     const userId = message?.from?.id || message?.chat?.id || null;
 
 
+    const admin = isAdmin(message, env);
+    if (isCommand(message.text, ["syncprofile", "diagnostics", "security"]) && !admin) {
+      return new Response("OK");
+    }
+    if (isCommand(message.text, ["diagnostics", "security"])) {
+      const stats = await getStats(env.STATS);
+      await tgCall("sendMessage", env.BOT_TOKEN, {
+        chat_id: chatId, text: operationalReport(stats, env, BOT_BUILD_VERSION),
+      });
+      return new Response("OK");
+    }
+
     const referralSource = startSource(message.text);
     if (isCommand(message.text, "start")) {
       await countOnce(env.STATS, "starts", userId, referralSource);
@@ -1061,8 +1083,9 @@ async function processUpdate(update, env, url) {
           t(locale, "statsWAU") + ": " + (stats.wau || 0),
           t(locale, "statsMAU") + ": " + (stats.mau || 0),
           "",
-          t(locale, "statsUpdates") + ": " + (stats.updates || 0),
           t(locale, "statsRich") + ": " + (stats.rich_messages || 0),
+          ...(admin ? [
+          t(locale, "statsUpdates") + ": " + (stats.updates || 0),
           t(locale, "statsMedia") + ": " + (stats.media || 0),
           t(locale, "statsErrors") + ": " + (stats.errors || 0),
           "",
@@ -1071,6 +1094,7 @@ async function processUpdate(update, env, url) {
           t(locale, "statsSources") + ":",
           ...Object.entries(stats.sources || {})
             .sort((a, b) => b[1].users - a[1].users)
+            .slice(0, 25)
             .map(([source, row]) =>
               source +
               ": " +
@@ -1080,6 +1104,8 @@ async function processUpdate(update, env, url) {
               " " +
               t(locale, "statsConverted")
             ),
+          "", operationalReport(stats, env, BOT_BUILD_VERSION),
+          ] : []),
         ].join("\n"),
       });
       return new Response("OK");
@@ -1100,40 +1126,6 @@ async function processUpdate(update, env, url) {
     }
 
     const draftStub = draftSessionStub(env.DRAFT_SESSIONS, message);
-    const limiterKey = rateLimitKey(message);
-
-    const withinGeneralLimit = await consumeLimiter(
-      env.USER_RATE_LIMITER,
-      limiterKey
-    );
-    if (!withinGeneralLimit) {
-      await notifyRateLimited(
-        env,
-        chatId,
-        locale,
-        limiterKey,
-        "rateLimited"
-      );
-      return new Response("OK");
-    }
-
-    if (isHeavyUpdate(message)) {
-      const withinHeavyLimit = await consumeLimiter(
-        env.HEAVY_RATE_LIMITER,
-        limiterKey
-      );
-      if (!withinHeavyLimit) {
-        await notifyRateLimited(
-          env,
-          chatId,
-          locale,
-          limiterKey,
-          "heavyRateLimited"
-        );
-        return new Response("OK");
-      }
-    }
-
     if (isHelpCommand(message.text)) {
       const helpLocale = localeFromHelpCommand(message.text, locale);
       try {
@@ -1471,4 +1463,5 @@ export {
   isHeavyUpdate,
   MAX_RICH_MESSAGE_PARTS,
   MAX_TEXT_FILE_BYTES,
+  MAX_TELEGRAM_FILE_BYTES,
 };

@@ -161,3 +161,63 @@ test("abandoned claims can be reclaimed and finished records expire", async t =>
   await stub.instance.alarm();
   assert.equal(await stub.storage.get("delivery"), undefined);
 });
+
+test("owner commands and detailed stats require matching private sender and chat", async t => {
+  const replies = [];
+  const { env, deliver } = fixture(t, (method, init) => replies.push(JSON.parse(init.body).text) && Response.json({ ok: true }));
+  await deliver({ text: "/security" }, 1);
+  env.ADMIN_USER_ID = "21";
+  await deliver({ text: "/syncprofile", from: { id: 22 } }, 2);
+  await deliver({ text: "/diagnostics", chat: { id: 21, type: "group" } }, 3);
+  assert.equal(replies.length, 0);
+  await deliver({ text: "/stats", from: { id: 22 } }, 4);
+  assert.doesNotMatch(replies[0], /updates|errors|monitor|diagnostics|media/i);
+  await deliver({ text: "/stats" }, 5);
+  await deliver({ text: "/security" }, 6);
+  await deliver({ text: "/diagnostics" }, 7);
+  assert.equal(replies.length, 4);
+  for (const reply of replies.slice(1)) {
+    assert.match(reply, /unique_updates/);
+    assert.ok(!reply.includes(env.WEBHOOK_SECRET));
+  }
+});
+
+test("reject unauthenticated, malformed and oversized webhook requests before processing", async t => {
+  const { env, calls } = fixture(t);
+  const post = (body, secret = "test-secret") => worker.fetch(new Request("https://test/", {
+    method: "POST", headers: { "X-Telegram-Bot-Api-Secret-Token": secret }, body,
+  }), env, {});
+  assert.equal((await post("{}", "wrong")).status, 403);
+  assert.equal((await post("{")).status, 400);
+  assert.equal((await post("{}")).status, 400);
+  assert.equal((await post("x".repeat(1048577))).status, 413);
+  delete env.WEBHOOK_SECRET;
+  assert.equal((await post("{}")).status, 503);
+  assert.equal(calls.length, 0);
+});
+
+test("public health redacts Telegram diagnostics and scheduled checks retain only aggregates", async t => {
+  const { env } = fixture(t, () => Response.json({ ok: true, result: {
+    url: "https://private.invalid/", pending_update_count: 7, last_error_message: "sensitive",
+  } }));
+  for (const path of ["telegram", "webhook"]) {
+    const res = await worker.fetch(new Request("https://test/health/" + path), env, {});
+    assert.deepEqual(await res.json(), { ok: true });
+  }
+  let pending;
+  worker.scheduled({}, env, { waitUntil: p => { pending = p; } });
+  const result = await pending;
+  assert.equal(result.pending, 7);
+  assert.doesNotMatch(JSON.stringify(result), /private|sensitive/);
+});
+
+test("ZIP throttling and oversized Markdown stop before download", async t => {
+  const { env, calls, deliver } = fixture(t);
+  env.ZIP_RATE_LIMITER = { limit: async () => ({ success: false }) };
+  await deliver({ document: { file_name: "test.zip", file_id: "z" } });
+  await deliver({ document: { file_name: "test.md", file_id: "m", file_size: 1048577 } }, 101);
+  assert.deepEqual(calls, ["sendMessage", "sendMessage"]);
+  const stats = await env.STATS.get("global-stats").instance.snapshot();
+  assert.equal(stats.rejected, 1);
+  assert.equal(stats.invalid_documents, 1);
+});

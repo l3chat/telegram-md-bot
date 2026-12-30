@@ -1,5 +1,12 @@
 # Changelog
 
+## rich-v2.1 · 2026-12-30
+
+- Deduplicate authenticated updates, resume multipart messages and albums, and bound retries.
+- Limit downloaded files and ZIP expansion. Update Markdown dependencies.
+- Restrict operator commands, add rolling statistics and scheduled monitoring.
+- Refresh help and privacy information in five languages.
+
 ## 2026-11-08
 
 ### Added

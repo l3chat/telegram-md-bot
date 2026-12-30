@@ -1,4 +1,4 @@
-import { changeDelivery } from "./delivery.js";
+import { changeDelivery, isPermanent, recordFailure } from "./delivery.js";
 import {
   emptyMediaSession,
   addMediaToSession,
@@ -6,7 +6,6 @@ import {
   touchSession,
 } from "./media.js";
 import { finalizeAlbumDraft } from "./album-finalizer.js";
-import { trackStat } from "./stats-store.js";
 
 const TTL_MS = 24 * 60 * 60 * 1000;
 const ALBUM_QUIET_MS = 2000;
@@ -28,63 +27,115 @@ export class DraftSession {
   }
 
   async write(session) {
-    await this.state.storage.put("session", session);
-    await this.state.storage.setAlarm(Date.now() + TTL_MS);
+    const expiresAt = Date.now() + TTL_MS;
+    await this.state.storage.put("session", { ...session, expiresAt });
+    await this.state.storage.setAlarm(expiresAt);
     return session;
   }
 
-  async clear() {
+  async clear(revision) {
+    if (revision !== undefined) {
+      const current = await this.read();
+      if (current.revision !== revision) return current;
+    }
     await this.state.storage.deleteAll();
     return emptyMediaSession();
   }
 
   async scheduleAlbum(meta) {
-    await this.state.storage.put("album_finalize", meta);
-    await this.state.storage.setAlarm(Date.now() + ALBUM_QUIET_MS);
+    const session = await this.read();
+    if (session.revision !== meta.revision) return { ok: false };
+    const previous = await this.state.storage.get("album_finalize");
+    if (previous && previous.revision === meta.revision) {
+      await this.state.storage.setAlarm(previous.nextAt || Date.now() + ALBUM_QUIET_MS);
+      return { ok: true };
+    }
+
+    const nextAt = Date.now() + ALBUM_QUIET_MS;
+    await this.state.storage.put("album_finalize", {
+      ...meta, id: crypto.randomUUID(), nextAt, nextPart: 0, attempts: 0,
+    });
+    await this.state.storage.setAlarm(nextAt);
     return { ok: true };
   }
 
-  async alarm() {
-    const pending = await this.state.storage.get("album_finalize");
-
-    if (pending) {
+  // Never hold the input gate during Telegram I/O. Recheck both the scheduled
+  // job and the draft on every checkpoint, including final cleanup.
+  async updateAlbum(job, change) {
+    return this.state.blockConcurrencyWhile(async () => {
+      const current = await this.state.storage.get("album_finalize");
+      if (!current || current.id !== job.id) return false;
       const session = await this.read();
-      const sameRevision =
-        pending.revision == null || session.revision === pending.revision;
-      const sameGroup =
-        !pending.media_group_id ||
-        session.media_group_id === pending.media_group_id;
+      if (session.revision !== job.revision) return false;
+      await change();
+      return true;
+    });
+  }
 
-      if (session.markdown && sameRevision && sameGroup) {
-        try {
-          await finalizeAlbumDraft(
-            this.env.BOT_TOKEN,
-            pending.chat_id,
-            session,
-            this.env.STATS,
-            pending.user_id || null
-          );
-          await this.state.storage.deleteAll();
-          return;
-        } catch (error) {
-          console.error("Automatic album finalize failed", error);
-          await trackStat(this.env.STATS, "errors");
-          await this.state.storage.put("album_error", {
-            message: String(error?.message || error).slice(0, 1200),
-            at: new Date().toISOString(),
-          });
-          await this.state.storage.delete("album_finalize");
-          await this.state.storage.setAlarm(Date.now() + TTL_MS);
-          return;
-        }
-      }
-
-      await this.state.storage.delete("album_finalize");
-      await this.state.storage.setAlarm(Date.now() + TTL_MS);
+  async alarm() {
+    const storage = this.state.storage;
+    const job = await storage.get("album_finalize");
+    const session = await this.read();
+    const now = Date.now();
+    if (!job) {
+      // Delivery records occupy their own objects and have independent alarms.
+      const expiresAt = session.expiresAt || await storage.getAlarm?.();
+      if (expiresAt > now) await storage.setAlarm(expiresAt);
+      else await storage.deleteAll();
+      return;
+    }
+    if (!session.markdown || job.revision !== session.revision ||
+        (job.media_group_id && session.media_group_id !== job.media_group_id)) {
+      await storage.delete("album_finalize");
+      await storage.setAlarm(session.expiresAt || now + TTL_MS);
+      return;
+    }
+    if (session.expiresAt && session.expiresAt <= now) {
+      await storage.deleteAll();
+      return;
+    }
+    if (job.nextAt > now) {
+      await storage.setAlarm(job.nextAt);
       return;
     }
 
-    await this.state.storage.deleteAll();
+    const retainDraft = async () => {
+      await storage.delete("album_finalize");
+      await storage.setAlarm(session.expiresAt || Date.now() + TTL_MS);
+    };
+    if (job.attempts >= 4) {
+      await retainDraft();
+      return;
+    }
+    job.attempts = (job.attempts || 0) + 1;
+    await storage.put("album_finalize", job);
+
+    const checkpoint = async nextPart => this.updateAlbum(job, async () => {
+      job.nextPart = nextPart;
+      await storage.put("album_finalize", job);
+    });
+
+    try {
+      const sent = await finalizeAlbumDraft(this.env, session, job, checkpoint);
+      if (sent) await this.updateAlbum(job, () => storage.deleteAll());
+    } catch (error) {
+      await recordFailure(this.env.STATS, error);
+      await this.updateAlbum(job, async () => {
+        if (isPermanent(error) || job.attempts >= 4) {
+          await retainDraft();
+          return;
+        }
+        const wait = Math.max(2 ** (job.attempts - 1),
+          Number(error?.telegram?.parameters?.retry_after) || 0);
+        job.nextAt = Date.now() + wait * 1000;
+        if (job.nextAt >= (session.expiresAt || now + TTL_MS)) {
+          await retainDraft();
+          return;
+        }
+        await storage.put("album_finalize", job);
+        await storage.setAlarm(job.nextAt);
+      });
+    }
   }
 
   async fetch(request) {
@@ -107,12 +158,14 @@ export class DraftSession {
     }
 
     if (action === "clear") {
-      return Response.json(await this.clear());
+      return Response.json(await this.clear(body.revision));
     }
 
     if (action === "add-media") {
       const current = await this.read();
       const next = addMediaToSession(current, body.item || {});
+      // Close the gap before the separate touch request updates the revision.
+      if (body.item?.message_id != null) next.revision = body.item.message_id;
       return Response.json(await this.write(next));
     }
 
@@ -182,8 +235,8 @@ async function getDraftSession(stub) {
   return callDraftSession(stub, "get");
 }
 
-async function clearDraftSession(stub) {
-  return callDraftSession(stub, "clear", {});
+async function clearDraftSession(stub, revision) {
+  return callDraftSession(stub, "clear", { revision });
 }
 
 async function addDraftMedia(stub, item) {

@@ -85,7 +85,7 @@ A single photo can be sent together with a Markdown caption. The bot uses the ca
 - `/send` — build the current draft
 - `/clear` — discard the current draft
 - `/privacy` — show the localized privacy notice and public privacy-page link
-- `/stats` — show DAU, 7-day users, MAU, updates, Rich Messages, media, errors and referral sources
+- `/stats` — active users over 24 hours, 7 days and 30 days (DAU, WAU, MAU) and lifetime Rich Messages
 - `/version` — show Worker build and public-profile version
 - `/share` — get a tracked share link
 - `/test` — print the localized Rich Message Test Page directly in the bot chat
@@ -94,7 +94,7 @@ The bot automatically chooses the UI language from Telegram's `language_code`; u
 
 ## Public Telegram profile
 
-The bot's public Telegram profile is synchronized manually with the hidden `/syncprofile` command. Automatic profile synchronization is intentionally disabled to avoid Telegram Bot API profile-update rate limits:
+The owner can run `/syncprofile` manually in a private chat to update the public profile. Automatic synchronization is disabled to avoid Telegram rate limits.
 
 - localized command menus;
 - localized display name;
@@ -143,7 +143,7 @@ The object stores only temporary draft metadata such as:
 
 Actual photos and audio remain hosted by Telegram.
 
-Durable Object state is automatically removed after 24 hours using an alarm.
+Draft state expires 24 hours after the latest activity. Each `update_id` has a separate Durable Object that tracks processing attempts and confirmed steps. The record expires 24 hours after the last processing attempt.
 
 ## Project structure
 
@@ -151,7 +151,10 @@ Durable Object state is automatically removed after 24 hours using an alarm.
 src/
 ├── index.js          # Telegram webhook and bot workflow
 ├── media.js          # Media detection and Rich Markdown media mapping
-├── draft-session.js  # Durable Object draft storage
+├── draft-session.js  # Durable Object draft and delivery storage
+├── delivery.js       # Duplicate detection and retry handling
+├── stats-store.js    # Active users, cumulative and rolling counters
+├── monitor.js        # Scheduled health checks and optional owner alerts
 ├── i18n.js           # EN/RU/DE/FR/UK localization
 └── format.js         # Legacy sendMessage fallback formatter
 
@@ -174,33 +177,16 @@ wrangler.jsonc        # Cloudflare Worker + Durable Object configuration
 
 ### Secrets
 
-Configure:
+Both secrets are required.
 
 - `BOT_TOKEN`
-- `WEBHOOK_SECRET` (recommended)
+- `WEBHOOK_SECRET` — must match `secret_token` in `setWebhook`
+
+Set `ADMIN_USER_ID` to the owner’s numeric Telegram ID. Alerts and recovery notices are off by default. To enable them in the owner’s private chat, set `MONITOR_ALERTS=true`. If set, `ADMIN_CHAT_ID` must match `ADMIN_USER_ID`.
 
 ### Durable Object
 
-`wrangler.jsonc` already contains the binding:
-
-```json
-{
-  "durable_objects": {
-    "bindings": [
-      {
-        "name": "DRAFT_SESSIONS",
-        "class_name": "DraftSession"
-      }
-    ]
-  },
-  "migrations": [
-    {
-      "tag": "v1",
-      "new_sqlite_classes": ["DraftSession"]
-    }
-  ]
-}
-```
+Use the bindings and migrations from `wrangler.jsonc`. The Worker uses `DRAFT_SESSIONS` for drafts and separate delivery records, `SHARES` for prepared messages, `TEST_FIXTURES` for test data and `STATS` for statistics and monitoring.
 
 No KV namespace is required.
 
@@ -229,12 +215,10 @@ Example JSON body:
 
 ## Health check
 
-Open the Worker URL in a browser.
-
-Current build returns:
+Open `/health` on the Worker URL to check the build.
 
 ```text
-tg-md-bot: OK rich-v2
+tg-md-bot: OK rich-v2.1
 ```
 
 ## Demo document
@@ -268,12 +252,14 @@ CI runs automatically on pushes and pull requests to `main`.
 ## Security and privacy notes
 
 - Bot token and webhook secret are stored as Cloudflare secrets.
-- Incoming webhooks can be verified with `WEBHOOK_SECRET`.
+- Incoming webhooks require a matching `WEBHOOK_SECRET`.
 - Draft state is isolated per chat/user pair.
 - Draft state expires automatically after 24 hours.
 - Media binaries are not copied into Durable Object storage; Telegram `file_id` references are stored instead.
 
 ## Current limits
+
+Send a ZIP of up to 20 MiB. The UTF-8 text file can be up to 1 MiB, including inside the archive. Media can total up to 40 MiB per part.
 
 Telegram Rich Messages have platform limits, including message size and media count. The bot uses a conservative ~30,000-character target per Rich Message and automatically splits longer Markdown at structural boundaries where possible. It avoids creating a new part at every heading; H1/H2 boundaries are preferred only when the current part is already substantially filled. A single operation is capped at **10 Rich Messages**. This is usually around 300,000 characters, but it is **not a hard character limit**: document structure can affect the number of generated parts. Fenced code blocks are reopened/closed when a single code block itself must be split. Media are attached only to the chunk that references them. The bot currently enforces a maximum of **50 media items** in one prepared document.
 
@@ -315,13 +301,13 @@ Current production architecture:
 
 ## Public hardening
 
-The public Worker includes three protection layers:
+The Worker applies per-user rate limits.
 
 - per-user Cloudflare Rate Limiting bindings: up to 90 incoming updates/minute;
 - an additional heavy-operation limit of 40/minute for Markdown, media, files, `/test`, and `/send`;
 - rate-limit notices are themselves limited to one per minute per user.
 
-The standard Telegram Bot API can download files via `getFile` only up to **20 MB**, so oversized text files are rejected with a localized explanation before download.
+The bot recognizes repeat deliveries from Telegram and skips confirmed steps when retrying after a temporary failure. A retryable failure requests redelivery from Telegram. Processing stops after four attempts. A network failure between a successful Telegram call and storing its confirmation can still lead to a duplicate.
 
 A single bot operation is limited to **10 Rich Messages**. At the normal ~30,000-character target this is often around 300,000 characters, but 300,000 is only an approximation, not a fixed document-size threshold. Structural constraints can change the number of parts.
 
@@ -360,28 +346,19 @@ Telegram albums arrive as several webhook updates. The bot now uses the per-user
 
 ## Webhook diagnostics
 
-The production Worker exposes two health endpoints:
+Public `/health/webhook` and `/health/telegram` return only an `ok` status. Use `/diagnostics` and `/security` in the owner’s private chat for details.
 
-- `/health/telegram` — Telegram bot/webhook status;
-- `/health/webhook` — last minimal webhook-response diagnostic event.
-
-The diagnostic record intentionally excludes message text, file contents, and personal identifiers.
-
+The scheduled monitor checks the Telegram queue, recent webhook failures, repeated deliveries, media volume and internal errors every five minutes. It sends at most one incident alert every 30 minutes and a recovery notice when the incident clears, if enabled.
 
 ## Usage statistics
 
-The `/stats` command reports activity counted from the moment this feature was deployed:
+The public `/stats` command returns active users over 24 hours, 7 days and 30 days (DAU, WAU, MAU) and lifetime Rich Messages.
 
-- DAU (last 24 hours);
-- active users over 7 days;
-- MAU (last 30 days);
-- incoming updates;
-- successfully sent Rich Messages;
-- media events;
-- errors.
+Full statistics, `/diagnostics`, `/security` and `/syncprofile` are available only to the bot owner (`ADMIN_USER_ID`) in a private chat.
 
-Active-user tracking is privacy-preserving and retained for at most 30 days. Message text and file contents are not included in statistics.
+The owner’s private `/stats` report also covers rolling 24-hour and cumulative counts, including deliveries, unique updates, duplicates, media, ZIP files and errors. The 24-hour window starts collecting data at upgrade time.
 
+Active-user statistics use a salted SHA-256 hash of the user ID, last activity, first start time, first referral source and whether a Rich Message was created. Records inactive for more than 30 days are removed on the next user activity. Aggregate counters persist without message content.
 
 ## Public landing page
 
@@ -408,7 +385,7 @@ https://t.me/tgMdFormatter_bot?start=github
 https://t.me/tgMdFormatter_bot?start=reddit
 ```
 
-The first recorded source is retained with the privacy-preserving active-user record. `/stats` shows, per source:
+The first recorded source stays with the active-user record. The owner’s private `/stats` report includes the following counts per source.
 
 - active referred users in the 30-day window;
 - how many of them have successfully created at least one Rich Message.
@@ -462,7 +439,7 @@ This setting cannot be enabled through the Bot API itself.
 Each user-created Rich Message offers:
 
 - **📤 Send to another chat** — choose a chat directly;
-- **📌 Send to a topic** — copy the prepared inline command, open the target forum topic and paste it there.
+- **📌 Send to a topic** — copy the prepared inline command, open the target forum topic and paste it there. Choose the inline result to send it.
 
 The bot also accepts a **ZIP package as input**. Put one main `.md`, `.markdown`, or `.txt` file in the archive together with the images/media referenced by that document, then send the ZIP to the bot. It unpacks the archive in memory and builds the Rich Message directly.
 

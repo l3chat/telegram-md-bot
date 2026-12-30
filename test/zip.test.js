@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { deflateRawSync } from "node:zlib";
 import { encodeText, makeZip, uniqueName, readZipArchive } from "../src/zip.js";
 import { prepareZipDocument } from "../src/index.js";
 import { prepareRichMarkdownMedia } from "../src/media.js";
@@ -106,4 +107,59 @@ test("ZIP directory entries are ignored", () => {
     ["dialog.md", "images/photo.png"]
   );
   assert.ok(entries.every((entry) => entry.data.length > 0));
+});
+
+function deflatedTextZip(text) {
+  const name = "document.md";
+  const data = encodeText(text);
+  const compressed = deflateRawSync(data);
+  const zip = makeZip([{ name, data: compressed }]);
+  const store = makeZip([{ name, data }]);
+  const crc = new DataView(store.buffer).getUint32(14, true);
+  const view = new DataView(zip.buffer);
+  const central = view.getUint32(zip.length - 6, true);
+  view.setUint16(8, 8, true);
+  view.setUint32(14, crc, true);
+  view.setUint32(22, data.length, true);
+  view.setUint16(central + 10, 8, true);
+  view.setUint32(central + 16, crc, true);
+  view.setUint32(central + 24, data.length, true);
+  return zip;
+}
+
+test("ZIP inflation accepts an exact byte budget and bounds the actual output", () => {
+  const text = "Markdown ".repeat(20);
+  const zip = deflatedTextZip(text);
+  const [entry] = readZipArchive(zip, { maxUncompressedBytes: text.length });
+  assert.equal(new TextDecoder().decode(entry.data), text);
+  assert.throws(() => readZipArchive(zip, { maxCompressionRatio: 1 }), /ratio/);
+  assert.throws(() => readZipArchive(zip, { maxEntryBytes: 10 }), /too large/);
+
+  const view = new DataView(zip.buffer);
+  const central = view.getUint32(zip.length - 6, true);
+  view.setUint32(central + 24, text.length - 1, true);
+  assert.throws(() => readZipArchive(zip), { code: "ERR_BUFFER_TOO_LARGE" });
+});
+
+test("ZIP checks the cumulative budget before processing file contents", () => {
+  const zip = makeZip([
+    { name: "a", data: encodeText("abc") },
+    { name: "b", data: encodeText("xyz") },
+  ]);
+  assert.equal(readZipArchive(zip, { maxUncompressedBytes: 6 }).length, 2);
+  zip[31] ^= 1;
+  assert.throws(() => readZipArchive(zip, { maxUncompressedBytes: 5 }), /allowed size/);
+  assert.throws(() => readZipArchive(zip), /CRC mismatch/);
+});
+
+test("ZIP rejects inconsistent filenames, duplicate paths and control characters", () => {
+  const data = encodeText("text");
+  const zip = makeZip([{ name: "a.md", data }]);
+  zip[30] = 98;
+  assert.throws(() => readZipArchive(zip), /Inconsistent ZIP filename/);
+  const duplicates = makeZip([{ name: "./a.md", data }, { name: "a.md", data }]);
+  assert.throws(() => readZipArchive(duplicates), /Duplicate ZIP path/);
+  for (const name of ["C:file", "a\0b.png", "x\r\ny", "a\\..\\file"]) {
+    assert.throws(() => readZipArchive(makeZip([{ name, data }])), /Unsafe ZIP path/);
+  }
 });

@@ -62,3 +62,40 @@ test("many short H2 sections do not force excessive chunks", () => {
   assert.ok(parts.length <= 3);
   assert.ok(parts.every((part) => richLength(part) <= 30000));
 });
+
+test("chunk boundaries preserve complete Unicode code points", () => {
+  const text = "🙂".repeat(255) + "🚀" + "Привет".repeat(100);
+  const parts = splitRichMarkdown(text, 256);
+  assert.equal(parts[0], "🙂".repeat(255) + "🚀");
+  assert.equal(parts.join(""), text);
+  assert.ok(parts.every(part => Array.from(part).length <= 256));
+  assert.equal(richLength(text), Array.from(text).length);
+});
+
+test("many short paragraphs and lines preserve text and chunk limits", () => {
+  for (const separator of ["\n\n", "\n"]) {
+    const text = Array(30_000).fill("a🙂").join(separator);
+    const parts = splitRichMarkdown(text);
+    assert.ok(parts.length > 1);
+    assert.ok(parts.every(part => Array.from(part).length <= 30_000));
+    assert.equal(parts.join(separator), text);
+  }
+});
+
+test("headings start new chunks once three quarters of the limit is used", () => {
+  for (const width of [191, 192]) {
+    const heading = "## Section";
+    const initial = "🙂".repeat(width);
+    const tail = "z".repeat(100);
+    const parts = splitRichMarkdown([initial, heading, tail].join("\n\n"), 256);
+    assert.equal(parts[0], width === 192 ? initial : initial + "\n\n" + heading);
+  }
+});
+
+test("a code fence longer than the message is never multiplied across chunks", () => {
+  const opening = "~~~" + "a".repeat(320);
+  const body = "x".repeat(1024);
+  const parts = splitRichMarkdown(opening + "\n" + body + "\n~~~", 256);
+  assert.ok(parts.every(part => richLength(part) <= 256));
+  assert.equal(parts.join(""), opening + body + "~~~");
+});

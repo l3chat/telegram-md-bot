@@ -14,3 +14,12 @@
 - Resume confirmed Rich Message parts and text fallback chunks. Defer transient failures with bounded retries and respect Telegram retry delays. Do not retry 403.
 - An external send and a local acknowledgement cannot be committed together. An interruption between them still permits a duplicate.
 - The dependency lock update passed CI with the tracked history pattern check.
+
+## Stages 3–6
+- Confirmed webhook secret readiness before enforcement. Restricted owner commands and public diagnostics.
+- Added bounded downloads, ZIP validation, load limits and revision-aware album recovery.
+- Preserved cumulative statistics. Added rolling counters and a five-minute scheduled check. Private notifications require operator opt-in.
+
+## Stage 7
+- Local suite passed 93 tests. Updated help, privacy and README in five languages.
+- CI, production smoke and release status are recorded in GitHub Actions. Cloudflare reports the build on the merge commit. See RECOVERY.md for fallback steps.

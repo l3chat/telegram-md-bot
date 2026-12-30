@@ -61,15 +61,19 @@ Si `photo.jpg` a été envoyé auparavant, il sera placé exactement ici. Les m�
 - `/send` — construire et envoyer le brouillon
 - `/clear` — supprimer le brouillon
 - `/privacy` — confidentialité
-- `/stats` — statistiques d’utilisation
+- `/stats` — utilisateurs actifs sur 24 heures, 7 et 30 jours (DAU, WAU, MAU) et total des Rich Messages depuis le début
 - `/version` — versions du Worker et du profil
 - `/share` — lien à partager
 
 La langue est choisie automatiquement via Telegram `language_code`.
 
+Les statistiques complètes et les commandes `/diagnostics`, `/security` et `/syncprofile` sont réservées au propriétaire du bot (`ADMIN_USER_ID`) en privé.
+
+Le rapport complet de `/stats` indique les chiffres des dernières 24 heures et les totaux cumulés des livraisons, mises à jour distinctes, doublons, médias, ZIP et erreurs. La collecte des données sur 24 heures commence à la mise à niveau.
+
 ## Profil Telegram public
 
-Le profil Telegram public est synchronisé manuellement avec la commande cachée `/syncprofile`. La synchronisation automatique est volontairement désactivée afin d’éviter les limites de fréquence de Telegram pour les modifications de profil :
+Le propriétaire met à jour le profil manuellement avec `/syncprofile` en privé. La synchronisation automatique est désactivée pour respecter les limites de fréquence de Telegram.
 
 - le menu de commandes localisé ;
 - le nom du bot ;
@@ -102,7 +106,11 @@ Telegram Bot API / sendRichMessage
 
 Un Durable Object séparé est utilisé pour chaque paire discussion/utilisateur. Il ne conserve temporairement que le Markdown, les `file_id` Telegram, les noms/alias de fichiers, l’ordre des médias et l’état de l’album. Les médias restent hébergés par Telegram.
 
+Le bot reconnaît les envois répétés de Telegram et ignore les étapes déjà confirmées lors d’une nouvelle tentative après une panne temporaire. Un Durable Object distinct par `update_id` conserve les tentatives et les étapes confirmées pendant 24 heures après la dernière tentative de traitement.
+
 ## Limites
+
+Le ZIP peut peser jusqu’à 20 MiB. La limite du fichier texte UTF-8 est de 1 MiB, même dans une archive. Le poids total des médias est limité à 40 MiB par partie.
 
 Le bot utilise environ **30 000 caractères** comme taille cible sûre par Rich Message et découpe les documents plus longs aux frontières structurelles Markdown. Les titres `#` et `##` ne déclenchent plus automatiquement une nouvelle partie ; une coupure avant un titre est privilégiée seulement lorsque la partie courante est déjà largement remplie. Une opération est limitée à **10 Rich Messages**. Cela correspond souvent à environ 300 000 caractères, mais **ce n’est pas une limite stricte en nombre de caractères** : la structure du document peut modifier le nombre de parties. Limite actuelle : **50 médias** par document préparé.
 
@@ -126,15 +134,19 @@ npm test
 npx wrangler deploy
 ```
 
-Secrets Cloudflare :
+### Secrets Cloudflare obligatoires
 
 - `BOT_TOKEN`
-- `WEBHOOK_SECRET`
+- `WEBHOOK_SECRET` — obligatoire et identique à `secret_token` dans `setWebhook`
 
-Health check :
+Indiquez l’identifiant Telegram numérique du propriétaire dans `ADMIN_USER_ID`. Les alertes sont désactivées par défaut. Activez `MONITOR_ALERTS=true` pour recevoir les avis d’incident et de rétablissement en privé. Si `ADMIN_CHAT_ID` est défini, il doit correspondre à `ADMIN_USER_ID`.
+
+Les points d’accès publics `/health/webhook` et `/health/telegram` renvoient uniquement le statut `ok`. Le propriétaire obtient les détails en privé avec `/diagnostics` et `/security`.
+
+### Réponse à `GET /health`
 
 ```text
-tg-md-bot: OK rich-v2
+tg-md-bot: OK rich-v2.1
 ```
 
 ## Statut
@@ -149,10 +161,10 @@ Développement actif.
 Après création d'un Rich Message :
 
 - **📤 Envoyer dans un autre chat** — sélectionner directement un chat ;
-- **📌 Envoyer dans un sujet** — copier la commande inline, ouvrir le sujet cible et la coller.
+- **📌 Envoyer dans un sujet** — copier la commande inline, ouvrir le sujet cible et la coller. Touchez le résultat pour envoyer le message.
 
 Le bot accepte aussi un **ZIP en entrée**. Placez dans l'archive un fichier principal `.md`, `.markdown` ou `.txt` ainsi que les images/médias auxquels il fait référence. Le bot décompresse le ZIP en mémoire et construit directement le Rich Message.
 
 Les noms privilégiés du document principal sont `document.md`, `document.markdown`, `README.md` et `document.txt`.
 
-Le traitement refuse les chemins dangereux, les archives chiffrées, un nombre excessif de fichiers, une taille décompressée trop importante et les taux de compression suspects. Le contenu du ZIP est traité temporairement et n'est pas conservé dans Durable Objects.
+Le traitement refuse les chemins dangereux, les archives chiffrées, un nombre excessif de fichiers, une taille décompressée trop importante et les taux de compression suspects. Le bot décompresse le ZIP en mémoire et ne conserve pas l’archive dans les Durable Objects. Pour le partage en mode inline, il conserve pendant 24 heures le message préparé avec son texte, les références aux fichiers et un hachage de l’identifiant de l’expéditeur.

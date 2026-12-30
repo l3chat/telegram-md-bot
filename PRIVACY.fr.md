@@ -25,9 +25,15 @@ Les brouillons sont supprimés :
 
 Les fichiers médias eux-mêmes ne sont **pas copiés dans Durable Objects**. Le bot utilise des références de fichiers hébergés par Telegram.
 
-## Usage statistics
+Le bot décompresse le ZIP en mémoire et ne conserve pas l’archive dans les Durable Objects. Pour le partage en mode inline, il conserve pendant 24 heures le message préparé avec son texte, les références aux fichiers et un hachage de l’identifiant de l’expéditeur.
 
-Pour les statistiques agrégées (`/stats`), le bot conserve uniquement un hachage SHA-256 salé de l’identifiant utilisateur et la dernière activité pendant 30 jours au maximum. Le contenu des messages n’est pas inclus. Les compteurs agrégés couvrent les mises à jour reçues, les Rich Messages, les médias et les erreurs.
+Pour détecter les doublons, le bot conserve le nombre de tentatives, l’état et les étapes confirmées dans un Durable Object distinct par `update_id` pendant 24 heures après la dernière tentative de traitement.
+
+## Statistiques et surveillance
+
+Les statistiques d’activité utilisent un hachage SHA-256 salé de l’identifiant utilisateur, la dernière activité, le premier démarrage, la première source de trafic et une indication de création d’un Rich Message. Après 30 jours d’inactivité, les entrées sont supprimées à la prochaine activité d’un utilisateur. Les compteurs cumulés persistent sans contenu des messages.
+
+La commande publique `/stats` affiche le nombre d’utilisateurs actifs et le total des Rich Messages. Seul le propriétaire peut consulter les statistiques complètes en privé et y activer les alertes en cas d’incident.
 
 ## Utilisation des données
 
