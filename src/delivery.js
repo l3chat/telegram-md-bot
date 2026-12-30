@@ -32,7 +32,9 @@ export async function changeDelivery(storage, action, body, now = Date.now()) {
     if (!body.lease || record.lease !== body.lease || record.done) {
       throw new Error("Expired delivery lease");
     }
-    if (action === "confirm") {
+    if (action === "renew") {
+      record.until = now + LEASE_MS;
+    } else if (action === "confirm") {
       if (!record.confirmed.includes(body.key)) record.confirmed.push(body.key);
       record.until = now + LEASE_MS;
     } else if (action === "finish" || action === "retry") {
@@ -58,6 +60,13 @@ async function mutate(stub, action, body = {}) {
 
 export function confirmed(key) {
   return current.getStore()?.confirmed.includes(key) || false;
+}
+
+export async function renewLease() {
+  const claim = current.getStore();
+  if (!claim || claim.until - Date.now() > LEASE_MS / 2) return;
+  const state = await mutate(claim.stub, "renew", { lease: claim.lease });
+  claim.until = state.until;
 }
 
 export async function confirm(key) {

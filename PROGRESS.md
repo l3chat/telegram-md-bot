@@ -9,3 +9,8 @@
 ## Stage 1
 - Namespace delivery records separately from drafts. Acknowledge finished deliveries, defer concurrent arrivals and reclaim abandoned leases. Retain confirmation markers for 24 hours.
 - Regression checks cover repeated media, simultaneous requests and rejected receipts.
+
+## Stage 2
+- Resume confirmed Rich Message parts and text fallback chunks. Defer transient failures with bounded retries and respect Telegram retry delays. Do not retry 403.
+- An external send and a local acknowledgement cannot be committed together. An interruption between them still permits a duplicate.
+- The dependency lock update passed CI with the tracked history pattern check.

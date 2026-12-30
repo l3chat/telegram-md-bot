@@ -1,4 +1,4 @@
-import { withDelivery, countOnce, confirm, confirmed, recordFailure, isPermanent } from "./delivery.js";
+import { renewLease, withDelivery, countOnce, confirm, confirmed, recordFailure, isPermanent } from "./delivery.js";
 import {
   markdownToEntities,
   splitTelegramWithEntities,
@@ -84,7 +84,7 @@ class BotOperationError extends Error {
 
 class TelegramApiError extends Error {
   constructor(method, response) {
-    super(method + " failed: " + JSON.stringify(response));
+    super(method + " failed: " + response.error_code);
     this.name = "TelegramApiError";
     this.method = method;
     this.telegram = response;
@@ -93,12 +93,14 @@ class TelegramApiError extends Error {
 
 async function tgCall(method, token, payload) {
   const url = `https://api.telegram.org/bot${token}/${method}`;
+  await renewLease();
   const r = await fetch(url, {
+    signal: AbortSignal.timeout(25_000),
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(payload),
   });
-  const data = await r.json();
+  const data = await r.json().catch(() => ({ ok: false, error_code: r.status || 502 }));
   if (!data.ok) throw new TelegramApiError(method, data);
   return data;
 }
@@ -145,27 +147,17 @@ function errorMessageKey(error) {
 }
 
 async function sendLocalizedError(chatId, token, locale, error, stats = null) {
-  console.error("User-facing bot error", error);
-  await trackStat(stats, "errors");
+  if (!isPermanent(error) || error?.telegram?.error_code === 403) throw error;
+  await recordFailure(stats, error);
   try {
-    let text = t(locale, errorMessageKey(error));
-
-    if (
-      error instanceof TelegramApiError &&
-      error.method === "sendRichMessage"
-    ) {
-      const description = String(error?.telegram?.description || "").trim();
-      if (description) {
-        text += "\n\nTelegram API: " + description;
-      }
-    }
+    const text = t(locale, errorMessageKey(error));
 
     await tgCall("sendMessage", token, {
       chat_id: chatId,
       text,
     });
   } catch (sendError) {
-    console.error("Failed to send localized error", sendError);
+    await recordFailure(stats, sendError);
   }
 }
 
@@ -198,7 +190,7 @@ async function consumeLimiter(binding, key) {
     const result = await binding.limit({ key });
     return Boolean(result?.success);
   } catch (error) {
-    console.error("Rate limiter error", error);
+    console.error("Rate limiter error", error?.name);
     return true;
   }
 }
@@ -213,7 +205,7 @@ async function notifyRateLimited(env, chatId, locale, key, messageKey) {
       text: t(locale, messageKey),
     });
   } catch (error) {
-    console.error("Failed to send rate-limit notice", error);
+    console.error("Failed to send rate-limit notice", error?.name);
   }
 }
 
@@ -406,9 +398,10 @@ async function sendRichMessagePart(token, chatId, part) {
     })
   );
 
+  await renewLease();
   const response = await fetch(
     "https://api.telegram.org/bot" + token + "/sendRichMessage",
-    { method: "POST", body: form }
+    { method: "POST", body: form, signal: AbortSignal.timeout(40_000) }
   );
   const data = await response.json();
   if (!data.ok) throw new TelegramApiError("sendRichMessage", data);
@@ -652,71 +645,80 @@ async function sendMarkdown(
     );
   }
 
-  for (const part of parts) {
-    try {
-      const sent = await sendRichMessagePart(token, chatId, part);
-      await trackStat(stats, "rich_messages", statsUserId);
-
-      if (
-        share?.namespace &&
-        share?.env &&
-        statsUserId != null &&
-        sent?.result?.message_id
-      ) {
-        try {
-          const inlineMedia = inlineMediaFromSent(part, sent.result);
-          const richMessage = {
-            markdown: part.markdown,
-            ...(inlineMedia.length > 0 ? { media: inlineMedia } : {}),
-          };
-          const shareToken = await savePreparedShare(
-            share.namespace,
-            share.env,
-            statsUserId,
-            richMessage,
-            {
-              title: t(share.locale || "en", "inlineSendTitle"),
-              description: t(
-                share.locale || "en",
-                "inlineSendDescription"
-              ),
-            }
-          );
-          if (shareToken) {
-            await attachShareButton(
-              shareToken,
-              chatId,
-              sent.result.message_id,
-              share.locale || "en",
-              token
-            );
-          }
-        } catch (shareError) {
-          console.warn("Could not prepare inline share", shareError);
-        }
+  for (const [index, part] of parts.entries()) {
+    const key = "part:" + index;
+    if (confirmed(key)) continue;
+    if (!confirmed(key + ":plain")) {
+      let sent;
+      try {
+        sent = await sendRichMessagePart(token, chatId, part);
+      } catch (error) {
+        if (part.media.length || error?.telegram?.error_code !== 400) throw error;
+        await confirm(key + ":plain");
       }
+      if (sent) {
+        await confirm(key);
+        await trackStat(stats, "rich_messages", statsUserId);
 
-      continue;
-    } catch (error) {
-      if (part.media.length > 0) throw error;
-      console.warn(
-        "sendRichMessage failed for chunk; falling back to sendMessage",
-        error
-      );
+        if (
+          share?.namespace &&
+          share?.env &&
+          statsUserId != null &&
+          sent?.result?.message_id
+        ) {
+          try {
+            const inlineMedia = inlineMediaFromSent(part, sent.result);
+            const richMessage = {
+              markdown: part.markdown,
+              ...(inlineMedia.length > 0 ? { media: inlineMedia } : {}),
+            };
+            const shareToken = await savePreparedShare(
+              share.namespace,
+              share.env,
+              statsUserId,
+              richMessage,
+              {
+                title: t(share.locale || "en", "inlineSendTitle"),
+                description: t(
+                  share.locale || "en",
+                  "inlineSendDescription"
+                ),
+              }
+            );
+            if (shareToken) {
+              await attachShareButton(
+                shareToken,
+                chatId,
+                sent.result.message_id,
+                share.locale || "en",
+                token
+              );
+            }
+          } catch (shareError) {
+            console.warn("Could not prepare inline share", shareError?.name);
+          }
+        }
+
+        continue;
+      }
     }
 
     const { text: outText, entities: outEntities } =
       markdownToEntities(part.markdown);
     if (!outText) continue;
 
-    for (const chunk of splitTelegramWithEntities(outText, outEntities)) {
+    for (const [position, chunk] of splitTelegramWithEntities(outText, outEntities).entries()) {
+      const chunkKey = key + ":text:" + position;
+      if (confirmed(chunkKey)) continue;
       await tgCall("sendMessage", token, {
         chat_id: chatId,
         text: chunk.text,
         entities: chunk.entities,
         disable_web_page_preview: true,
       });
+      await confirm(chunkKey);
     }
+    await confirm(key);
   }
 }
 
@@ -765,7 +767,7 @@ async function sendPreparedDraft(
     statsUserId,
     share
   );
-  await clearDraftSession(stub);
+  await clearDraftSession(stub, session.revision);
   return true;
 }
 
@@ -814,7 +816,7 @@ export default {
             },
           });
         } catch (error) {
-          console.error("Telegram health check failed", error);
+          console.error("Telegram health check failed", error?.name);
           return Response.json(
             { ok: false, error: String(error?.message || error) },
             { status: 503 }
@@ -883,9 +885,12 @@ async function processUpdate(update, env, url) {
         return new Response("OK");
       }
 
-      await tgCall("answerCallbackQuery", env.BOT_TOKEN, {
-        callback_query_id: callbackQuery.id,
-      });
+      if (!confirmed("callback")) {
+        await tgCall("answerCallbackQuery", env.BOT_TOKEN, {
+          callback_query_id: callbackQuery.id,
+        });
+        await confirm("callback");
+      }
 
       const targetChatId = callbackQuery.message?.chat?.id;
       if (!targetChatId) return new Response("OK");
@@ -995,7 +1000,7 @@ async function processUpdate(update, env, url) {
         });
         await putWebhookAudit(env.TEST_FIXTURES, { event: "ping_sent" });
       } catch (error) {
-        console.error("Ping failed", error);
+        console.error("Ping failed", error?.name);
         await putWebhookAudit(env.TEST_FIXTURES, {
           event: "ping_send_failed",
         });
@@ -1011,12 +1016,12 @@ async function processUpdate(update, env, url) {
           text: "Profile synchronized: " + version,
         });
       } catch (error) {
-        console.error("Profile sync failed", error);
+        console.error("Profile sync failed", error?.name);
         await tgCall("sendMessage", env.BOT_TOKEN, {
           chat_id: chatId,
           text:
             "Profile synchronization failed:\n" +
-            String(error?.message || error).slice(0, 3500),
+            "Check the Worker configuration.",
         }).catch(() => {});
       }
       return new Response("OK");
@@ -1199,7 +1204,10 @@ async function processUpdate(update, env, url) {
     }
 
     if (isCommand(message.text, "clear")) {
-      await clearDraftSession(draftStub);
+      if (!confirmed("cleared")) {
+        await clearDraftSession(draftStub);
+        await confirm("cleared");
+      }
       await tgCall("sendMessage", env.BOT_TOKEN, {
         chat_id: chatId,
         text: env.DRAFT_SESSIONS
@@ -1305,8 +1313,7 @@ async function processUpdate(update, env, url) {
             (message.media_group_id ? "\n\n" + t(locale, "albumHint") : ""),
         });
       } catch (error) {
-        console.warn("Media notice failed", error?.telegram?.error_code || "network");
-        await trackStat(env.STATS, "errors");
+        await recordFailure(env.STATS, error);
       }
       return new Response("OK");
     }
@@ -1359,7 +1366,6 @@ async function processUpdate(update, env, url) {
           userId,
           { namespace: env.SHARES, env, locale }
         );
-        await clearDraftSession(draftStub);
       } catch (error) {
         await sendLocalizedError(
           chatId,
@@ -1384,10 +1390,11 @@ async function processUpdate(update, env, url) {
       try {
         markdown = await downloadTelegramDocument(env.BOT_TOKEN, message.document);
       } catch (error) {
+        if (!isPermanent(error)) throw error;
         if (error?.code === "TEXT_FILE_TOO_LARGE") {
           await sendLocalizedError(chatId, env.BOT_TOKEN, locale, error, env.STATS);
         } else {
-          console.error("Failed to read uploaded document", error);
+          await recordFailure(env.STATS, error);
           await tgCall("sendMessage", env.BOT_TOKEN, {
             chat_id: chatId,
             text: t(locale, "textDocumentReadFailed"),
@@ -1443,6 +1450,7 @@ async function processUpdate(update, env, url) {
 }
 
 export {
+  sendRichMessagePart, inlineMediaFromSent, attachShareButton,
   DraftSession,
   TestFixtureStore,
   StatsStore,

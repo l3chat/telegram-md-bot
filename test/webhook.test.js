@@ -88,3 +88,76 @@ test("in-flight duplicate cannot re-send or complete a pending delivery", async 
   assert.equal((await deliver(photo)).status, 200);
   assert.equal(calls.length, 1);
 });
+
+function clock(t) {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  return ms => { now += ms; };
+}
+function failure(code, seconds = 0) {
+  return Response.json({ ok: false, error_code: code, parameters: { retry_after: seconds } }, { status: code });
+}
+
+test("429 defers a multipart delivery and resumes at its first unconfirmed part", async t => {
+  const advance = clock(t);
+  const parts = [];
+  const { env, deliver } = fixture(t, (method, init) => {
+    assert.equal(method, "sendRichMessage");
+    parts.push(JSON.parse(init.body).rich_message.markdown);
+    if (parts.length === 2) return failure(429, 13);
+  });
+  const doc = { text: "A".repeat(22000) + "\n\n" + "B".repeat(20000) };
+  const first = await deliver(doc);
+  assert.equal(first.status, 503);
+  assert.equal(first.headers.get("Retry-After"), "13");
+  advance(12000);
+  assert.equal((await deliver(doc)).status, 503);
+  assert.equal(parts.length, 2);
+  advance(1000);
+  assert.equal((await deliver(doc)).status, 200);
+  assert.equal(parts.length, 3);
+  assert.equal(parts[1], parts[2]);
+  assert.notEqual(parts[0], parts[1]);
+  const stats = await env.STATS.get("global-stats").instance.snapshot();
+  assert.equal(stats.rich_messages, 2);
+  assert.equal(stats.rate_limits, 1);
+});
+
+test("403 ends delivery without fallback, 5xx has a finite retry budget", async t => {
+  const advance = clock(t);
+  const { calls, deliver } = fixture(t, (_, __, calls) => failure(calls.length === 1 ? 403 : 502));
+  for (const status of [200, 200]) assert.equal((await deliver({ text: "a" })).status, status);
+  for (const status of [503, 503, 503, 200, 200]) {
+    assert.equal((await deliver({ text: "b" }, 101)).status, status);
+    advance(10000);
+  }
+  assert.deepEqual(calls, Array(5).fill("sendRichMessage"));
+});
+
+test("a plain-text fallback resumes at the interrupted chunk", async t => {
+  const advance = clock(t);
+  const { calls, deliver } = fixture(t, (method, _, calls) => {
+    if (method === "sendRichMessage") return failure(400);
+    if (calls.length === 3) return failure(500);
+  });
+  const message = { text: "x".repeat(5000) };
+  assert.equal((await deliver(message)).status, 503);
+  advance(1100);
+  assert.equal((await deliver(message)).status, 200);
+  assert.deepEqual(calls, ["sendRichMessage", "sendMessage", "sendMessage", "sendMessage"]);
+});
+
+test("abandoned claims can be reclaimed and finished records expire", async t => {
+  const advance = clock(t);
+  const { env, calls, deliver } = fixture(t);
+  const stub = env.DRAFT_SESSIONS.get("delivery:100");
+  await stub.fetch("https://delivery/claim", { method: "POST", body: "{}" });
+  assert.equal((await deliver(photo)).status, 503);
+  advance(121000);
+  assert.equal((await deliver(photo)).status, 200);
+  assert.equal(calls.length, 1);
+  advance(86400001);
+  assert.ok(stub.storage.alarm <= Date.now());
+  await stub.instance.alarm();
+  assert.equal(await stub.storage.get("delivery"), undefined);
+});
