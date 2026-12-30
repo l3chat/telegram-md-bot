@@ -62,3 +62,29 @@ test("a rejected media receipt preserves the draft and acknowledges the webhook"
   assert.equal(stats.errors, 1);
   assert.equal(stats.media, 1);
 });
+
+test("redelivering a stored photo counts the delivery without repeating its side effects", async t => {
+  const { env, calls, deliver } = fixture(t);
+  for (let i = 0; i < 5; i++) assert.equal((await deliver(photo)).status, 200);
+  assert.deepEqual(calls, ["sendMessage"]);
+  const stats = await env.STATS.get("global-stats").instance.snapshot();
+  assert.equal(stats.updates, 5);
+  assert.equal(stats.media, 1);
+  assert.equal(stats.duplicates, 4);
+  assert.equal(stats.unique_updates, 1);
+  assert.equal(stats.repeat_threshold, 1);
+});
+
+test("in-flight duplicate cannot re-send or complete a pending delivery", async t => {
+  let resume, started;
+  const waiting = new Promise(resolve => { started = resolve; });
+  const result = new Promise(resolve => { resume = resolve; });
+  const { calls, deliver } = fixture(t, () => { started(); return result; });
+  const pending = deliver(photo);
+  await waiting;
+  assert.equal((await deliver(photo)).status, 503);
+  resume(Response.json({ ok: true, result: {} }));
+  assert.equal((await pending).status, 200);
+  assert.equal((await deliver(photo)).status, 200);
+  assert.equal(calls.length, 1);
+});

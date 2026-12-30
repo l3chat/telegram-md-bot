@@ -1,3 +1,4 @@
+import { changeDelivery } from "./delivery.js";
 import {
   emptyMediaSession,
   addMediaToSession,
@@ -93,6 +94,13 @@ export class DraftSession {
       request.method === "POST"
         ? await request.json().catch(() => ({}))
         : {};
+
+    if (url.hostname === "delivery") {
+      const result = await this.state.blockConcurrencyWhile(() =>
+        changeDelivery(this.state.storage, action, body)
+      );
+      return Response.json(result);
+    }
 
     if (action === "get") {
       return Response.json(await this.read());

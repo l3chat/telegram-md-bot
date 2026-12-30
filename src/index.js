@@ -1,3 +1,4 @@
+import { withDelivery, countOnce, confirm, confirmed, recordFailure, isPermanent } from "./delivery.js";
 import {
   markdownToEntities,
   splitTelegramWithEntities,
@@ -835,6 +836,23 @@ export default {
 
     const update = await request.json();
 
+    if (!Number.isSafeInteger(update?.update_id) || update.update_id < 0) {
+      return new Response("Invalid update", { status: 400 });
+    }
+    if (!update.message && !update.callback_query && !update.inline_query) {
+      return new Response("OK");
+    }
+    try {
+      return await withDelivery(env, update, () => processUpdate(update, env, url));
+    } catch (error) {
+      await recordFailure(env.STATS, error);
+      await trackStat(env.STATS, "webhook_errors");
+      return new Response("Service unavailable", { status: 503 });
+    }
+  },
+};
+
+async function processUpdate(update, env, url) {
     const callbackQuery = update.callback_query;
     if (callbackQuery) {
       const data = String(callbackQuery.data || "");
@@ -961,11 +979,11 @@ export default {
     if (!message || !chatId) return new Response("OK");
 
     const userId = message?.from?.id || message?.chat?.id || null;
-    await trackStat(env.STATS, "updates", userId);
+
 
     const referralSource = startSource(message.text);
     if (isCommand(message.text, "start")) {
-      await trackStat(env.STATS, "starts", userId, referralSource);
+      await countOnce(env.STATS, "starts", userId, referralSource);
     }
 
     if (isCommand(message.text, "ping")) {
@@ -1223,7 +1241,7 @@ export default {
     const incomingMedia = detectDraftMedia(message, currentSession);
 
     if (incomingMedia) {
-      await trackStat(env.STATS, "media");
+      await countOnce(env.STATS, "media");
       if (!env.DRAFT_SESSIONS) {
         await tgCall("sendMessage", env.BOT_TOKEN, {
           chat_id: chatId,
@@ -1301,6 +1319,7 @@ export default {
 
     if (!markdown && message.document && isZipDocument(message.document)) {
       try {
+        await countOnce(env.STATS, "zip");
         const zipBytes = await downloadTelegramDocumentBytes(
           env.BOT_TOKEN,
           message.document
@@ -1421,8 +1440,7 @@ export default {
       await sendLocalizedError(chatId, env.BOT_TOKEN, locale, error, env.STATS);
     }
     return new Response("OK");
-  },
-};
+}
 
 export {
   DraftSession,
