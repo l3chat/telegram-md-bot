@@ -48,7 +48,6 @@ import {
 import {
   TestFixtureStore,
   putWebhookAudit,
-  getWebhookAudit,
   getOrCreateTestFixtures,
 } from "./test-fixture-store.js";
 import {
@@ -793,7 +792,7 @@ export default {
       }
 
       if (url.pathname === "/health/webhook") {
-        return Response.json(await getWebhookAudit(env.TEST_FIXTURES));
+        return Response.json({ ready: Boolean(env.WEBHOOK_SECRET && env.BOT_TOKEN) });
       }
 
       if (url.pathname === "/health/telegram") {
@@ -1279,14 +1278,18 @@ export default {
         return new Response("OK");
       }
 
-      await tgCall("sendMessage", env.BOT_TOKEN, {
-        chat_id: chatId,
-        text:
-          mediaStoredText(incomingMedia, locale) +
-          (message.media_group_id
-            ? "\n\n" + t(locale, "albumHint")
-            : ""),
-      });
+      // The attachment is already stored. A failed courtesy notice must
+      // not force Telegram to redeliver the entire update.
+      try {
+        await tgCall("sendMessage", env.BOT_TOKEN, {
+          chat_id: chatId,
+          text: mediaStoredText(incomingMedia, locale) +
+            (message.media_group_id ? "\n\n" + t(locale, "albumHint") : ""),
+        });
+      } catch (error) {
+        console.warn("Media notice failed", error?.telegram?.error_code || "network");
+        await trackStat(env.STATS, "errors");
+      }
       return new Response("OK");
     }
 

@@ -1,0 +1,64 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import worker, { DraftSession, StatsStore } from "../src/index.js";
+
+class Storage {
+  map = new Map();
+  async get(key) { return structuredClone(this.map.get(key)); }
+  async put(key, value) {
+    if (typeof key === "string") this.map.set(key, structuredClone(value));
+    else for (const [k,v] of Object.entries(key)) this.map.set(k, structuredClone(v));
+  }
+  async setAlarm(time) { this.alarm = time; }
+  async deleteAll() { this.map.clear(); }
+  async delete(key) { return this.map.delete(key); }
+}
+
+function namespace(Type, env) {
+  const instances = new Map();
+  return {
+    idFromName: name => name,
+    get(name) {
+      if (!instances.has(name)) {
+        const storage = new Storage();
+        const instance = new Type({ storage, blockConcurrencyWhile: fn => fn() }, env);
+        instances.set(name, { instance, storage, fetch: (url, init) => instance.fetch(new Request(url, init)) });
+      }
+      return instances.get(name);
+    },
+  };
+}
+
+function fixture(t, respond) {
+  const env = { BOT_TOKEN: "test", WEBHOOK_SECRET: "test-secret" };
+  env.DRAFT_SESSIONS = namespace(DraftSession, env);
+  env.STATS = namespace(StatsStore, env);
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    const method = url.split("/").pop();
+    calls.push(method);
+    return respond?.(method, init, calls) ?? Response.json({ ok: true, result: {} });
+  });
+  const deliver = (message, id = 100) => worker.fetch(new Request("https://worker.test/", {
+    method: "POST",
+    headers: { "content-type": "application/json", "X-Telegram-Bot-Api-Secret-Token": "test-secret" },
+    body: JSON.stringify({ update_id: id, message: {
+      message_id: id, from: { id: 21 }, chat: { id: 21, type: "private" }, ...message,
+    } }),
+  }), env, {});
+  return { env, calls, deliver };
+}
+
+const photo = { photo: [{ file_id: "photo", file_unique_id: "photo1" }] };
+
+test("a rejected media receipt preserves the draft and acknowledges the webhook", async t => {
+  const { env, calls, deliver } = fixture(t, () =>
+    Response.json({ ok: false, error_code: 403, description: "Forbidden" }, { status: 403 })
+  );
+  assert.equal((await deliver(photo)).status, 200);
+  assert.deepEqual(calls, ["sendMessage"]);
+  assert.equal((await env.DRAFT_SESSIONS.get("21:21").instance.read()).items.length, 1);
+  const stats = await env.STATS.get("global-stats").instance.snapshot();
+  assert.equal(stats.errors, 1);
+  assert.equal(stats.media, 1);
+});
