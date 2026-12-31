@@ -1,4 +1,21 @@
-# rich-v2.1 rollout
+# Project progress
+
+## Current checkpoint · 2026-12-31
+
+[rich-v2.2.1](https://github.com/l3chat/telegram-md-bot/releases/tag/rich-v2.2.1) is the last verified release at this handover. The sender confirmed the previously failing Markdown submission worked after deployment. No open action remains for that reproduction. See [HANDOFF.md](HANDOFF.md) for resumption and [PLAN.md](PLAN.md) for candidate work.
+
+| Change | Evidence |
+|---|---|
+| Media acknowledgement fix | [PR #1](https://github.com/l3chat/telegram-md-bot/pull/1) |
+| rich-v2.1 delivery and monitoring | [PR #2](https://github.com/l3chat/telegram-md-bot/pull/2) |
+| rich-v2.1.1 and rich-v2.1.2 response path and access feedback | [PR #3](https://github.com/l3chat/telegram-md-bot/pull/3), [PR #4](https://github.com/l3chat/telegram-md-bot/pull/4) |
+| Dashboard variable retention | [PR #5](https://github.com/l3chat/telegram-md-bot/pull/5) |
+| rich-v2.2 owner menu and separate reports | [PR #6](https://github.com/l3chat/telegram-md-bot/pull/6) |
+| rich-v2.2.1 compatible downloads | [PR #7](https://github.com/l3chat/telegram-md-bot/pull/7) |
+
+Handover checks passed on the release code with 106 Node tests, a local dependency audit and a separate ZIP replay in workerd with a mocked Telegram endpoint. The replay produced one send, no repeated send and zero internal errors. Full runtime replay is still outside CI. Historical test counts below refer to their respective releases.
+
+## rich-v2.1 rollout
 
 ## Stage 0 · 2026-12-30
 - Baseline commit `90c929c4`. Existing data and cumulative counters must survive upgrades.
@@ -27,6 +44,9 @@
 ## rich-v2.1.1
 - Batch delivery counters using the atomic claim ordinal. Use waitUntil for their storage and remove two redundant audit writes from /ping. Preserve durable delivery checks.
 - Render stats and diagnostics using native Telegram entities. Add /details as an owner-only alias in private chat. A literal Markdown quote is still content.
+
+## rich-v2.1.2 and deployment configuration
+- Explain restricted /details access in private chat and point to /stats. Preserve dashboard variables with keep_vars.
 
 ## rich-v2.2
 - Schedule per-chat commands for the private owner scope. Retain the public commands and verify authorization independently on each request.

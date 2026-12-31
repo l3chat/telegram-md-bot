@@ -10,6 +10,14 @@
 - Add a localized private owner menu and distinct activity, health and security reports.
 - Keep public commands unchanged. Retire the previous menu when owner access changes.
 
+## rich-v2.1.2
+
+- Explain restricted /details access in private chats. A subsequent configuration update retained dashboard variables during deployment.
+
+## rich-v2.1.1
+
+- Batch delivery counters, reduce blocking writes on /ping and format private diagnostics. The original /details alias became a separate report in rich-v2.2.
+
 ## rich-v2.1 · 2026-12-30
 
 - Deduplicate authenticated updates, resume multipart messages and albums, and bound retries.
