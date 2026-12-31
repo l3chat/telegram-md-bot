@@ -145,11 +145,19 @@ Actual photos and audio remain hosted by Telegram.
 
 Draft state expires 24 hours after the latest activity. Each `update_id` has a separate Durable Object that tracks processing attempts and confirmed steps. The record expires 24 hours after the last processing attempt.
 
+## Maintainer documentation
+
+Start with [agent instructions](AGENTS.md) and the [Russian handover](HANDOFF.md). See [architecture](CONTEXT.md), [delivery history](PROGRESS.md), [planned work](PLAN.md), [verification](TESTING.md), [operator settings](SECURITY.md) and [recovery](RECOVERY.md).
+
 ## Project structure
 
 ```text
 src/
 ├── index.js          # Telegram webhook and bot workflow
+├── admin.js          # Private authorization and reports
+├── owner-menu.js     # Chat-scoped command synchronization
+├── download.js       # Bounded reads
+├── zip.js            # Archive validation and extraction
 ├── media.js          # Media detection and Rich Markdown media mapping
 ├── draft-session.js  # Durable Object draft and delivery storage
 ├── delivery.js       # Duplicate detection and retry handling
@@ -191,6 +199,8 @@ Use the bindings and migrations from `wrangler.jsonc`. The Worker uses `DRAFT_SE
 No KV namespace is required.
 
 ### Deploy
+
+Workers Builds deploys main for this project. Check the build for the exact merged commit and follow [TESTING.md](TESTING.md). The following manual alternative is for a configured target. Avoid deploying twice. Dashboard variables are retained by `keep_vars`.
 
 ```bash
 npm ci
@@ -323,9 +333,9 @@ Telegram/API failures are mapped to localized actionable messages for:
 
 `.github/workflows/smoke.yml` runs after every push to `main` and waits for the Cloudflare production Worker to expose the expected health version.
 
-It verifies:
+It verifies the following endpoints and pages.
 
-- production health response;
+- production health response, webhook readiness, Telegram API connectivity and the landing page;
 - English privacy page;
 - German localized privacy page;
 - GPT-6.1 attribution and GitHub link on the public privacy page.

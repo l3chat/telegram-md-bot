@@ -13,3 +13,17 @@ Weekly CI checks dependencies and scans tracked history for selected credential 
 ## Private command menu
 
 The five-minute job reconciles only the configured positive ADMIN_USER_ID chat scope. It keeps the owner chat ID and synchronization progress in the global StatsStore so it can remove obsolete scopes. Authorization is checked on every message even if Telegram still displays an old menu. After an owner change, verify /diagnostics in the new private chat. A pending state means Telegram has not confirmed all languages. The next check retries unfinished work. /syncprofile also refreshes the public profile and forces a private menu refresh, subject to rate limits.
+
+## Configuration checklist
+
+| Setting | Intended value |
+|---|---|
+| BOT_TOKEN, WEBHOOK_SECRET | Runtime secrets. Never commit or print values |
+| ADMIN_USER_ID | Positive numeric Telegram owner ID, preferably stored as a secret |
+| MONITOR_ALERTS | Text value `true` enables alerts. A JSON boolean does not satisfy the string comparison |
+| ADMIN_CHAT_ID | Optional. If configured, must match the owner for notifications |
+| STATS_SALT | Keep stable across deployments when configured |
+
+The repository sets `keep_vars` to true to preserve dashboard-managed variables. Confirm configuration by behavior, without copying secrets into git. The private /security report indicates whether notifications are enabled. The /diagnostics report includes menu readiness and last check time. A recovery message indicates the measured thresholds have cleared. Repeat the affected workflow before closing an incident.
+
+The runtime downloads Telegram files using manual redirect handling and rejects 3xx. Keep this explicit protection when updating Workers compatibility settings. The current CI runs an audit and a pattern scan. Neither guarantees the absence of security issues.

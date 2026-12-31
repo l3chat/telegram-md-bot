@@ -37,3 +37,14 @@
 - [x] Add persistent webhook/response diagnostics
 - [x] Review album workflow and reduce need for manual `/send`
 - [x] Add more end-to-end tests for Rich Message media
+
+## Delivered through rich-v2.2.1
+
+- [x] ZIP input, inline sharing and topic instructions
+- [x] Authenticated webhook, delivery claims, retry checkpoints and resource limits
+- [x] Private owner menu, distinct reports and opt-in notifications
+- [x] Dashboard variable retention and compatible file download handling
+
+## Next decision
+
+See [PLAN.md](PLAN.md) for candidate work and acceptance checks. Runtime integration in CI remains open. Use [HANDOFF.md](HANDOFF.md) to resume in a new session.
