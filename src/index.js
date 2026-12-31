@@ -1,5 +1,5 @@
 import { readLimitedBytes } from "./download.js";
-import { isAdmin, operationalReport } from "./admin.js";
+import { isAdmin, operationalReport, formatReport } from "./admin.js";
 import { renewLease, withDelivery, countOnce, confirm, confirmed, recordFailure, isPermanent } from "./delivery.js";
 import {
   markdownToEntities,
@@ -50,7 +50,6 @@ import {
 } from "./test-media-page.js";
 import {
   TestFixtureStore,
-  putWebhookAudit,
   getOrCreateTestFixtures,
 } from "./test-fixture-store.js";
 import {
@@ -72,7 +71,7 @@ import {
   readZipArchive,
 } from "./zip.js";
 
-const BOT_BUILD_VERSION = "rich-v2.1";
+const BOT_BUILD_VERSION = "rich-v2.1.1";
 const MAX_TELEGRAM_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_TEXT_FILE_BYTES = 1024 * 1024;
 const MAX_UPLOAD_BYTES = 40 * 1024 * 1024;
@@ -837,7 +836,7 @@ export default {
       return new Response("OK");
     }
     try {
-      return await withDelivery(env, update, () => processUpdate(update, env, url));
+      return await withDelivery(env, update, () => processUpdate(update, env, url), ctx);
     } catch (error) {
       await recordFailure(env.STATS, error);
       await trackStat(env.STATS, "webhook_errors");
@@ -997,13 +996,13 @@ async function processUpdate(update, env, url) {
 
 
     const admin = isAdmin(message, env);
-    if (isCommand(message.text, ["syncprofile", "diagnostics", "security"]) && !admin) {
+    if (isCommand(message.text, ["syncprofile", "diagnostics", "security", "details"]) && !admin) {
       return new Response("OK");
     }
-    if (isCommand(message.text, ["diagnostics", "security"])) {
+    if (isCommand(message.text, ["diagnostics", "security", "details"])) {
       const stats = await getStats(env.STATS);
       await tgCall("sendMessage", env.BOT_TOKEN, {
-        chat_id: chatId, text: operationalReport(stats, env, BOT_BUILD_VERSION),
+        chat_id: chatId, ...formatReport(operationalReport(stats, env, BOT_BUILD_VERSION)),
       });
       return new Response("OK");
     }
@@ -1014,19 +1013,7 @@ async function processUpdate(update, env, url) {
     }
 
     if (isCommand(message.text, "ping")) {
-      await putWebhookAudit(env.TEST_FIXTURES, { event: "ping_received" });
-      try {
-        await tgCall("sendMessage", env.BOT_TOKEN, {
-          chat_id: chatId,
-          text: "pong",
-        });
-        await putWebhookAudit(env.TEST_FIXTURES, { event: "ping_sent" });
-      } catch (error) {
-        console.error("Ping failed", error?.name);
-        await putWebhookAudit(env.TEST_FIXTURES, {
-          event: "ping_send_failed",
-        });
-      }
+      await tgCall("sendMessage", env.BOT_TOKEN, { chat_id: chatId, text: "pong" });
       return new Response("OK");
     }
 
@@ -1076,7 +1063,7 @@ async function processUpdate(update, env, url) {
         : "-";
       await tgCall("sendMessage", env.BOT_TOKEN, {
         chat_id: chatId,
-        text: [
+        ...formatReport([
           t(locale, "statsTitle"),
           "",
           t(locale, "statsDAU") + ": " + (stats.dau || 0),
@@ -1091,7 +1078,7 @@ async function processUpdate(update, env, url) {
           "",
           t(locale, "statsSince") + ": " + since,
           "",
-          t(locale, "statsSources") + ":",
+          ...(Object.keys(stats.sources || {}).length ? [t(locale, "statsSources") + ":"] : []),
           ...Object.entries(stats.sources || {})
             .sort((a, b) => b[1].users - a[1].users)
             .slice(0, 25)
@@ -1106,7 +1093,7 @@ async function processUpdate(update, env, url) {
             ),
           "", operationalReport(stats, env, BOT_BUILD_VERSION),
           ] : []),
-        ].join("\n"),
+        ].join("\n")),
       });
       return new Response("OK");
     }

@@ -131,8 +131,15 @@ export class StatsStore {
     ]);
     const slot = existing?.hour === hour ? existing : { hour, minutes: {} };
     const events = slot.minutes[minute] ??= {};
-    events[event] = (events[event] || 0) + 1;
-    counters[event] += 1;
+    const keys = [event];
+    if (event === "updates" && Number.isSafeInteger(body.delivery) && body.delivery > 0) {
+      keys.push(body.delivery === 1 ? "unique_updates" : "duplicates");
+      if (body.delivery === 5) keys.push("repeat_threshold");
+    }
+    for (const key of keys) {
+      events[key] = (events[key] || 0) + 1;
+      counters[key] += 1;
+    }
 
     const windowInfo = info || { trackingSince: iso, lastErrorAt: null };
     if (["errors", "internal_errors", "telegram_errors", "webhook_errors"].includes(event)) {
@@ -234,7 +241,7 @@ function statsStub(namespace) {
   return namespace.get(namespace.idFromName("global-stats"));
 }
 
-async function trackStat(namespace, event, userId = null, source = null) {
+async function trackStat(namespace, event, userId = null, source = null, delivery = null) {
   try {
     const stub = statsStub(namespace);
     if (!stub) return;
@@ -244,6 +251,7 @@ async function trackStat(namespace, event, userId = null, source = null) {
       body: JSON.stringify({
         event,
         user_id: userId,
+        delivery,
         source: normalizeSource(source),
       }),
     });

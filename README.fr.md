@@ -67,7 +67,7 @@ Si `photo.jpg` a été envoyé auparavant, il sera placé exactement ici. Les m�
 
 La langue est choisie automatiquement via Telegram `language_code`.
 
-Les statistiques complètes et les commandes `/diagnostics`, `/security` et `/syncprofile` sont réservées au propriétaire du bot (`ADMIN_USER_ID`) en privé.
+Les statistiques complètes et les commandes `/diagnostics`, `/details`, `/security` et `/syncprofile` sont réservées au propriétaire du bot (`ADMIN_USER_ID`) en privé.
 
 Le rapport complet de `/stats` indique les chiffres des dernières 24 heures et les totaux cumulés des livraisons, mises à jour distinctes, doublons, médias, ZIP et erreurs. La collecte des données sur 24 heures commence à la mise à niveau.
 
@@ -146,7 +146,7 @@ Les points d’accès publics `/health/webhook` et `/health/telegram` renvoient 
 ### Réponse à `GET /health`
 
 ```text
-tg-md-bot: OK rich-v2.1
+tg-md-bot: OK rich-v2.1.1
 ```
 
 ## Statut

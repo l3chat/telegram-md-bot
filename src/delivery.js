@@ -89,17 +89,21 @@ function later(ms) {
   });
 }
 
-export async function withDelivery(env, update, handle) {
+export async function withDelivery(env, update, handle, ctx) {
   const ns = env.DRAFT_SESSIONS;
   const stats = env.STATS;
   const message = update.message;
   const user = message?.from?.id || message?.chat?.id;
-  if (message) await trackStat(stats, "updates", user);
   const stub = ns.get(ns.idFromName("delivery:" + update.update_id));
   const claim = await mutate(stub, "claim");
-  if (claim.deliveries > 1) {
-    if (message) await trackStat(stats, "duplicates");
-    if (claim.deliveries === 5) await trackStat(stats, "repeat_threshold");
+  // The atomic claim supplies the ordinal. Record both counters in one write.
+  // Never gate a Telegram reply on the global statistics object.
+  if (message) {
+    const recorded = trackStat(stats, "updates", user, null, claim.deliveries);
+    if (ctx?.waitUntil) ctx.waitUntil(recorded);
+    else await recorded;
+  } else if (claim.deliveries === 5) {
+    await trackStat(stats, "repeat_threshold");
   }
   if (claim.done) return new Response("OK");
   // A concurrent delivery cannot acknowledge the first one's unfinished work.
@@ -107,7 +111,6 @@ export async function withDelivery(env, update, handle) {
   const lease = claim.lease;
   return current.run({ ...claim, stub }, async () => {
     try {
-      if (message) await countOnce(stats, "unique_updates", user);
       const response = await handle();
       await mutate(stub, "finish", { lease });
       return response;

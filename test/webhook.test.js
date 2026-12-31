@@ -177,7 +177,7 @@ test("owner commands and detailed stats require matching private sender and chat
   await deliver({ text: "/diagnostics" }, 7);
   assert.equal(replies.length, 4);
   for (const reply of replies.slice(1)) {
-    assert.match(reply, /unique_updates/);
+    assert.match(reply, /unique updates/);
     assert.ok(!reply.includes(env.WEBHOOK_SECRET));
   }
 });
@@ -220,4 +220,53 @@ test("ZIP throttling and oversized Markdown stop before download", async t => {
   const stats = await env.STATS.get("global-stats").instance.snapshot();
   assert.equal(stats.rejected, 1);
   assert.equal(stats.invalid_documents, 1);
+});
+
+test("ping replies while statistics storage is stalled and still counts once", async t => {
+  const { env, calls } = fixture(t);
+  const stats = env.STATS.get("global-stats");
+  const original = stats.fetch;
+  let resume;
+  const gate = new Promise(resolve => { resume = resolve; });
+  let writes = 0;
+  stats.fetch = async (...args) => { writes++; await gate; return original(...args); };
+  const background = [];
+  const ctx = { waitUntil: p => background.push(p) };
+  const post = () => worker.fetch(new Request("https://worker.test/", {
+    method: "POST",
+    headers: { "X-Telegram-Bot-Api-Secret-Token": env.WEBHOOK_SECRET },
+    body: JSON.stringify({ update_id: 555, message: { text: "/ping", chat: { id: 21 }, from: { id: 21 } } }),
+  }), env, ctx);
+  const timer = setTimeout(resume, 2000);
+  try {
+    assert.equal((await post()).status, 200);
+    assert.deepEqual(calls, ["sendMessage"]);
+    assert.equal(background.length, 1);
+    assert.equal(writes, 1);
+  } finally {
+    clearTimeout(timer);
+    resume();
+    await Promise.all(background);
+  }
+  await post();
+  await Promise.all(background);
+  const counts = await stats.instance.snapshot();
+  assert.equal(counts.unique_updates, 1);
+  assert.equal(counts.duplicates, 1);
+  assert.equal(counts.last24h.updates, 2);
+  assert.equal(calls.length, 1);
+});
+
+test("details is private, with structured headings and readable counters", async t => {
+  let payload;
+  const { env, deliver } = fixture(t, (_, init) => { payload = JSON.parse(init.body); });
+  await deliver({ text: "/details" });
+  assert.equal(payload, undefined);
+  env.ADMIN_USER_ID = "21";
+  await deliver({ text: "/details" }, 101);
+  const { text, entities } = payload;
+  assert.match(text, /unique updates: 2 \/ 2/);
+  assert.equal(entities[0].type, "bold");
+  assert.ok(entities.some(e => e.type === "code" && text.slice(e.offset, e.offset + e.length) === "2 / 2"));
+  assert.ok(entities.every(e => e.length > 0 && e.offset + e.length <= text.length));
 });
