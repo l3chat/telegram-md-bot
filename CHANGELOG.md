@@ -1,5 +1,10 @@
 # Changelog
 
+## rich-v2.2 · 2026-12-31
+
+- Add a localized private owner menu and distinct activity, health and security reports.
+- Keep public commands unchanged. Retire the previous menu when owner access changes.
+
 ## rich-v2.1 · 2026-12-30
 
 - Deduplicate authenticated updates, resume multipart messages and albums, and bound retries.

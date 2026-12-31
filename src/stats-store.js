@@ -1,3 +1,4 @@
+import { syncOwnerMenu, menuReady } from "./owner-menu.js";
 import { checkMonitor, monitorSummary } from "./monitor.js";
 
 const MINUTE_MS = 60 * 1000;
@@ -174,9 +175,9 @@ export class StatsStore {
   async readSnapshot() {
     const now = Date.now();
     const storage = this.state.storage;
-    const [users, counters, windows, info, monitor, since] = await Promise.all([
+    const [users, counters, windows, info, monitor, since, menu] = await Promise.all([
       this.readUsers(), this.readCounters(), windowCounts(storage, now, [1440]),
-      storage.get("windowInfo"), storage.get("monitor"), storage.get("since"),
+      storage.get("windowInfo"), storage.get("monitor"), storage.get("since"), storage.get("ownerMenu"),
     ]);
     let dau = 0;
     let wau = 0;
@@ -209,6 +210,7 @@ export class StatsStore {
       lastErrorAt: info?.lastErrorAt || null,
       trackingSince: info?.trackingSince || null,
       monitor: monitorSummary(monitor),
+      menuReady: menuReady(menu, this.env),
     };
   }
 
@@ -222,8 +224,20 @@ export class StatsStore {
     return this.monitoring;
   }
 
+  refreshMenu(force) {
+    if (!this.menuJob) {
+      this.menuJob = syncOwnerMenu(this.state.storage, this.env, force)
+        .finally(() => { this.menuJob = null; });
+    }
+    return this.menuJob;
+  }
+
   async fetch(request) {
     const action = new URL(request.url).pathname;
+    if (action === "/owner-menu" && request.method === "POST") {
+      const { force } = await request.json();
+      return Response.json({ ready: await this.refreshMenu(force === true) });
+    }
     if (action === "/track") {
       const body = await request.json().catch(() => ({}));
       return Response.json(await this.track(body));
@@ -270,6 +284,20 @@ async function getStats(namespace) {
   const response = await stub.fetch("https://stats/snapshot");
   if (!response.ok) throw new Error("Stats snapshot failed");
   return response.json();
+}
+
+export async function refreshOwnerMenu(env, force = false) {
+  try {
+    const stub = statsStub(env.STATS);
+    if (!stub) return false;
+    const response = await stub.fetch("https://stats/owner-menu", {
+      method: "POST", body: JSON.stringify({ force }),
+    });
+    return response.ok && (await response.json()).ready;
+  } catch {
+    console.warn("Owner menu unavailable");
+    return false;
+  }
 }
 
 async function runMonitor(env) {

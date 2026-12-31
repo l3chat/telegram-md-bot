@@ -1,3 +1,4 @@
+import { ownerHelp } from "./owner-menu.js";
 import { readLimitedBytes } from "./download.js";
 import { isAdmin, operationalReport, formatReport } from "./admin.js";
 import { renewLease, withDelivery, countOnce, confirm, confirmed, recordFailure, isPermanent } from "./delivery.js";
@@ -56,7 +57,7 @@ import {
   StatsStore,
   trackStat,
   getStats,
-  runMonitor,
+  runMonitor, refreshOwnerMenu,
 } from "./stats-store.js";
 import {
   BOT_USERNAME,
@@ -71,7 +72,7 @@ import {
   readZipArchive,
 } from "./zip.js";
 
-const BOT_BUILD_VERSION = "rich-v2.1.2";
+const BOT_BUILD_VERSION = "rich-v2.2";
 const MAX_TELEGRAM_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_TEXT_FILE_BYTES = 1024 * 1024;
 const MAX_UPLOAD_BYTES = 40 * 1024 * 1024;
@@ -768,7 +769,7 @@ async function sendPreparedDraft(
 
 export default {
   scheduled(controller, env, ctx) {
-    ctx.waitUntil(runMonitor(env));
+    ctx.waitUntil(Promise.all([runMonitor(env), refreshOwnerMenu(env)]).then(([monitor]) => monitor));
   },
 
   async fetch(request, env, ctx) {
@@ -1004,10 +1005,11 @@ async function processUpdate(update, env, url) {
       }
       return new Response("OK");
     }
-    if (isCommand(message.text, ["diagnostics", "security", "details"])) {
+    const report = ["diagnostics", "security", "details"].find(name => isCommand(message.text, name));
+    if (report) {
       const stats = await getStats(env.STATS);
       await tgCall("sendMessage", env.BOT_TOKEN, {
-        chat_id: chatId, ...formatReport(operationalReport(stats, env, BOT_BUILD_VERSION)),
+        chat_id: chatId, ...formatReport(operationalReport(stats, env, BOT_BUILD_VERSION, report, localeFromMessage(message))),
       });
       return new Response("OK");
     }
@@ -1025,9 +1027,10 @@ async function processUpdate(update, env, url) {
     if (isCommand(message.text, "syncprofile")) {
       try {
         const version = await syncBotProfile(env.BOT_TOKEN);
+        const ready = await refreshOwnerMenu(env, true);
         await tgCall("sendMessage", env.BOT_TOKEN, {
           chat_id: chatId,
-          text: "Profile synchronized: " + version,
+          text: "Profile synchronized: " + version + (ready ? "" : "\nOwner menu refresh pending."),
         });
       } catch (error) {
         console.error("Profile sync failed", error?.name);
@@ -1096,7 +1099,7 @@ async function processUpdate(update, env, url) {
               " " +
               t(locale, "statsConverted")
             ),
-          "", operationalReport(stats, env, BOT_BUILD_VERSION),
+          "", operationalReport(stats, env, BOT_BUILD_VERSION, "details", locale),
           ] : []),
         ].join("\n")),
       });
@@ -1123,7 +1126,7 @@ async function processUpdate(update, env, url) {
       try {
         await sendMarkdown(
           chatId,
-          helpMarkdown(helpLocale),
+          helpMarkdown(helpLocale) + (admin ? "\n\n" + ownerHelp(helpLocale) : ""),
           env.BOT_TOKEN,
           [],
           env.STATS,

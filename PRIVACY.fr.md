@@ -33,7 +33,7 @@ Pour détecter les doublons, le bot conserve le nombre de tentatives, l’état 
 
 Les statistiques d’activité utilisent un hachage SHA-256 salé de l’identifiant utilisateur, la dernière activité, le premier démarrage, la première source de trafic et une indication de création d’un Rich Message. Après 30 jours d’inactivité, les entrées sont supprimées à la prochaine activité d’un utilisateur. Les compteurs cumulés persistent sans contenu des messages.
 
-La commande publique `/stats` affiche le nombre d’utilisateurs actifs et le total des Rich Messages. Seul le propriétaire peut consulter les statistiques complètes en privé et y activer les alertes en cas d’incident.
+La commande publique `/stats` affiche le nombre d’utilisateurs actifs et le total des Rich Messages. Seul le propriétaire peut consulter les statistiques complètes en privé et y activer les alertes en cas d’incident. Le bot conserve l’identifiant du chat privé du propriétaire pour gérer son menu et le retirer en cas de changement d’accès.
 
 ## Utilisation des données
 

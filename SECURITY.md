@@ -9,3 +9,7 @@ Monitoring runs every five minutes. It checks queue persistence, webhook health,
 The webhook body and UTF-8 document each have a 1 MiB cap. ZIP input is limited to 20 MiB, 60 entries, 40 MiB expanded and 200 times compression. Multipart uploads allow 40 MiB per part. Output is capped at ten parts. Per-minute limits per user are 90 requests, 40 heavy requests and six ZIPs. Heavy operations share a limit of 300 per minute per Cloudflare location. These controls are approximate.
 
 Weekly CI checks dependencies and scans tracked history for selected credential patterns. A clean run cannot establish the absence of all secrets. Report concerns privately to the maintainer without including credentials.
+
+## Private command menu
+
+The five-minute job reconciles only the configured positive ADMIN_USER_ID chat scope. It keeps the owner chat ID and synchronization progress in the global StatsStore so it can remove obsolete scopes. Authorization is checked on every message even if Telegram still displays an old menu. After an owner change, verify /diagnostics in the new private chat. A pending state means Telegram has not confirmed all languages. The next check retries unfinished work. /syncprofile also refreshes the public profile and forces a private menu refresh, subject to rate limits.

@@ -33,7 +33,7 @@ Um Mehrfachzustellungen zu erkennen, speichert der Bot die Anzahl der Versuche, 
 
 Die Nutzerstatistik erfasst einen gesalzenen SHA-256-Hash der Nutzer-ID, die letzte Aktivität, den ersten Start, die erste Verweisquelle und ob eine Rich Message erstellt wurde. Nach 30 Tagen Inaktivität löscht der Bot die Einträge bei der nächsten Nutzeraktivität. Die Gesamtzähler bleiben ohne Nachrichteninhalte erhalten.
 
-Der öffentliche Befehl `/stats` zeigt die Zahl der aktiven Nutzer und die Gesamtzahl der Rich Messages. Nur der Bot-Inhaber kann im privaten Chat die vollständige Statistik einsehen und dort auf Wunsch Störungsmeldungen erhalten.
+Der öffentliche Befehl `/stats` zeigt die Zahl der aktiven Nutzer und die Gesamtzahl der Rich Messages. Nur der Bot-Inhaber kann im privaten Chat die vollständige Statistik einsehen und dort auf Wunsch Störungsmeldungen erhalten. Der Bot speichert die private Chat-ID des Betreibers, um das Menü zu pflegen und bei einem Zugriffswechsel zu entfernen.
 
 ## Nutzung der Daten
 
