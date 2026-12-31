@@ -176,8 +176,12 @@ test("owner commands and detailed stats require matching private sender and chat
   await deliver({ text: "/security" }, 6);
   await deliver({ text: "/diagnostics" }, 7);
   assert.equal(replies.length, 4);
+  assert.match(replies[1], /unique updates/);
+  assert.match(replies[2], /Webhook secret configured/);
+  assert.doesNotMatch(replies[2], /Pending updates|unique updates/);
+  assert.match(replies[3], /Pending updates/);
+  assert.doesNotMatch(replies[3], /Webhook secret configured|unique updates/);
   for (const reply of replies.slice(1)) {
-    assert.match(reply, /unique updates/);
     assert.ok(!reply.includes(env.WEBHOOK_SECRET));
   }
 });
@@ -272,4 +276,44 @@ test("details is private, with structured headings and readable counters", async
   assert.equal(entities[0].type, "bold");
   assert.ok(entities.some(e => e.type === "code" && text.slice(e.offset, e.offset + e.length) === "3 / 3"));
   assert.ok(entities.every(e => e.length > 0 && e.offset + e.length <= text.length));
+});
+
+test("scheduled menu sync is scoped, deduplicated and reflected in Russian diagnostics", async t => {
+  const payloads = [];
+  const { env, deliver } = fixture(t, (method, init) => {
+    payloads.push([method, JSON.parse(init.body)]);
+    if (method === "getWebhookInfo") return Response.json({ ok: true, result: { url: "https://local.test", pending_update_count: 7 } });
+  });
+  env.ADMIN_USER_ID = "21";
+  const tick = () => {
+    let pending;
+    worker.scheduled({}, env, { waitUntil: p => { pending = p; } });
+    return pending;
+  };
+  await Promise.all([tick(), tick()]);
+  assert.equal(payloads.filter(([method]) => method === "setMyCommands").length, 6);
+  assert.ok(payloads.every(([m,p]) => m === "getWebhookInfo" || p.scope.chat_id === 21));
+  for (const [i,text] of ["/details", "/diagnostics", "/security"].entries()) {
+    await deliver({ text, from: { id: 21, language_code: "ru" } }, 500 + i);
+  }
+  const [detail, diag, security] = payloads.slice(-3).map(([,p]) => p.text);
+  assert.match(detail, /Уникальные обновления/);
+  assert.match(diag, /Очередь Telegram: 7/);
+  assert.match(diag, /Меню владельца: да/);
+  assert.match(security, /Уведомления: нет/);
+  assert.doesNotMatch(JSON.stringify(await env.STATS.get("global-stats").instance.snapshot()), /ownerMenu|chat_id/);
+});
+
+test("owner help is private even if the same sender requests it in a group", async t => {
+  const texts = [];
+  const { env, deliver } = fixture(t, (method, init) => {
+    if (method === "sendRichMessage") texts.push(JSON.parse(init.body).rich_message.markdown);
+  });
+  env.ADMIN_USER_ID = "21";
+  await deliver({ text: "/help ru" });
+  await deliver({ text: "/help ru", chat: { id: -22, type: "group" } }, 101);
+  await deliver({ text: "/help ru", from: { id: 33 }, chat: { id: 33, type: "private" } }, 102);
+  assert.match(texts[0], /\/security.*Защита/);
+  assert.doesNotMatch(texts[1], /\/security/);
+  assert.doesNotMatch(texts[2], /\/security/);
 });

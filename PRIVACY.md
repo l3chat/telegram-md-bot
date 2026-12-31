@@ -35,7 +35,7 @@ To recognize repeat deliveries, a separate Durable Object for each `update_id` s
 
 Active-user statistics use a salted SHA-256 hash of the user ID, last activity, first start time, first referral source and whether a Rich Message was created. Records older than 30 days are removed on the next user activity. Aggregate counters persist without message content.
 
-Public `/stats` shows active user counts and the total number of Rich Messages. Only the owner can view detailed statistics in a private chat or opt in to receive operational alerts there.
+Public `/stats` shows active user counts and the total number of Rich Messages. Only the owner can view detailed statistics in a private chat or opt in to receive operational alerts there. The bot stores the owner’s private chat ID to maintain the owner menu and remove it when access changes.
 
 ### Use of data
 
@@ -69,7 +69,7 @@ https://github.com/l3chat/telegram-md-bot
 
 Для статистики активности бот хранит SHA-256-хеш ID пользователя с солью, время последней активности и первого запуска, первый источник перехода и отметку о создании Rich Message. Записи без активности дольше 30 дней удаляются при следующей активности пользователей. Сводные счётчики сохраняются без содержимого сообщений.
 
-Публичная команда `/stats` показывает число активных пользователей и общее количество Rich Messages. Только владелец видит полную статистику в личном чате и может включить там уведомления о сбоях.
+Публичная команда `/stats` показывает число активных пользователей и общее количество Rich Messages. Только владелец видит полную статистику в личном чате и может включить там уведомления о сбоях. Бот хранит идентификатор личного чата владельца, чтобы обновлять его меню и убирать его при смене доступа.
 
 Контент не используется для рекламы, профилирования или обучения моделей. Пользовательские данные не продаются.
 
@@ -91,7 +91,7 @@ Um Mehrfachzustellungen zu erkennen, speichert der Bot die Anzahl der Versuche, 
 
 Die Nutzerstatistik erfasst einen gesalzenen SHA-256-Hash der Nutzer-ID, die letzte Aktivität, den ersten Start, die erste Verweisquelle und ob eine Rich Message erstellt wurde. Nach 30 Tagen Inaktivität löscht der Bot die Einträge bei der nächsten Nutzeraktivität. Die Gesamtzähler bleiben ohne Nachrichteninhalte erhalten.
 
-Der öffentliche Befehl `/stats` zeigt die Zahl der aktiven Nutzer und die Gesamtzahl der Rich Messages. Nur der Bot-Inhaber kann im privaten Chat die vollständige Statistik einsehen und dort auf Wunsch Störungsmeldungen erhalten.
+Der öffentliche Befehl `/stats` zeigt die Zahl der aktiven Nutzer und die Gesamtzahl der Rich Messages. Nur der Bot-Inhaber kann im privaten Chat die vollständige Statistik einsehen und dort auf Wunsch Störungsmeldungen erhalten. Der Bot speichert die private Chat-ID des Betreibers, um das Menü zu pflegen und bei einem Zugriffswechsel zu entfernen.
 
 Eingesandte Inhalte werden nicht für Werbung, Profiling oder Modelltraining verwendet. Benutzerdaten werden nicht verkauft.
 
@@ -113,7 +113,7 @@ Pour détecter les doublons, le bot conserve le nombre de tentatives, l’état 
 
 Les statistiques d’activité utilisent un hachage SHA-256 salé de l’identifiant utilisateur, la dernière activité, le premier démarrage, la première source de trafic et une indication de création d’un Rich Message. Après 30 jours d’inactivité, les entrées sont supprimées à la prochaine activité d’un utilisateur. Les compteurs cumulés persistent sans contenu des messages.
 
-La commande publique `/stats` affiche le nombre d’utilisateurs actifs et le total des Rich Messages. Seul le propriétaire peut consulter les statistiques complètes en privé et y activer les alertes en cas d’incident.
+La commande publique `/stats` affiche le nombre d’utilisateurs actifs et le total des Rich Messages. Seul le propriétaire peut consulter les statistiques complètes en privé et y activer les alertes en cas d’incident. Le bot conserve l’identifiant du chat privé du propriétaire pour gérer son menu et le retirer en cas de changement d’accès.
 
 Le contenu envoyé n’est pas utilisé pour la publicité, le profilage ou l’entraînement de modèles. Les données utilisateur ne sont pas vendues.
 
@@ -135,6 +135,6 @@ Le contenu envoyé n’est pas utilisé pour la publicité, le profilage ou l’
 
 Для статистики активності бот зберігає SHA-256-хеш ID користувача із сіллю, час останньої активності й першого запуску, перше джерело переходу та позначку про створення Rich Message. Записи без активності понад 30 днів видаляються під час наступної активності користувачів. Сукупні лічильники зберігаються без вмісту повідомлень.
 
-Публічна команда `/stats` показує кількість активних користувачів і загальну кількість Rich Messages. Лише власник бачить повну статистику в особистому чаті й може ввімкнути там сповіщення про збої.
+Публічна команда `/stats` показує кількість активних користувачів і загальну кількість Rich Messages. Лише власник бачить повну статистику в особистому чаті й може ввімкнути там сповіщення про збої. Бот зберігає ідентифікатор приватного чату власника, щоб оновлювати меню й прибирати його в разі зміни доступу.
 
 Вміст не використовується для реклами, профілювання чи навчання моделей. Дані користувачів не продаються.

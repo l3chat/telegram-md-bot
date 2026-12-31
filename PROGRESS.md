@@ -27,3 +27,8 @@
 ## rich-v2.1.1
 - Batch delivery counters using the atomic claim ordinal. Use waitUntil for their storage and remove two redundant audit writes from /ping. Preserve durable delivery checks.
 - Render stats and diagnostics using native Telegram entities. Add /details as an owner-only alias in private chat. A literal Markdown quote is still content.
+
+## rich-v2.2
+- Schedule per-chat commands for the private owner scope. Retain the public commands and verify authorization independently on each request.
+- Split activity, service health and security into three localized reports. Indicate the last monitor sample and stale data.
+- Run menu maintenance independently of notification opt-in. Resume interrupted language updates and retire obsolete scopes.

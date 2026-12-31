@@ -33,7 +33,7 @@ To recognize repeat deliveries, a separate Durable Object for each `update_id` s
 
 Active-user statistics use a salted SHA-256 hash of the user ID, last activity, first start time, first referral source and whether a Rich Message was created. Records older than 30 days are removed on the next user activity. Aggregate counters persist without message content.
 
-Public `/stats` shows active user counts and the total number of Rich Messages. Only the owner can view detailed statistics in a private chat or opt in to receive operational alerts there.
+Public `/stats` shows active user counts and the total number of Rich Messages. Only the owner can view detailed statistics in a private chat or opt in to receive operational alerts there. The bot stores the owner’s private chat ID to maintain the owner menu and remove it when access changes.
 
 ## Use of data
 
