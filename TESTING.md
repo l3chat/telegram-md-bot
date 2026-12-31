@@ -51,3 +51,19 @@ done
 The [smoke workflow](.github/workflows/smoke.yml) checks the expected version, public pages and endpoints. For a documentation-only merge the version remains unchanged, so verify Workers Builds for the merge SHA as well. The release job is conditional on the commit title prefix. A skipped release is expected for ordinary documentation updates. For a versioned release review the build constant, smoke expectation, release condition, tag, notes, README translations and changelog together.
 
 A health check cannot demonstrate that Telegram downloads or displays a document. If an authorized operator tests delivery, record the result without private content.
+
+## Future editor acceptance matrix · no implementation yet
+
+Use the [product brief](docs/MARKDOWN_EDITOR.ru.md) when planning validation. These scenarios are not part of the current passing suite. Record client version and platform when testing is later authorized. Start with Android phone and tablet, then cover iOS, Desktop and Web.
+
+| Scenario | Expected observation |
+|---|---|
+| Open before pasting | Source is pasted into a multiline field without opening the chat rich editor. The keyboard leaves essential actions reachable |
+| Source fidelity | Compare pasted and imported UTF-8 text with a synthetic original. Check CRLF, indentation, empty lines, backticks, lists, quotes, formulas, tables, links and emoji |
+| Preview and return | The source and selection survive. No message is sent. Preview content cannot run scripts or fetch remote media automatically |
+| Existing draft or unsaved changes | Replacing a file or closing the editor offers a way to retain work. Unrelated chat media stay untouched |
+| Limit, retry or uncertain result | Understandable feedback, recoverable source and no unintended second send. Check boundaries once transfer limits are agreed |
+| Submit and share | Explicit submission creates the intended result in the private chat. A second action is required for a different chat or topic |
+| Compatibility and isolation | Verify the five locales, owner and public menus, separate users, ordinary chat input, document uploads, ZIP and albums |
+
+Use [the manual Markdown sample](MANUAL_TEST_CONTENT.md) as one fixture. Distinguish an interception by the native composer before send from a server-side error after an update is delivered.

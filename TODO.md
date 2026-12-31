@@ -45,6 +45,14 @@
 - [x] Private owner menu, distinct reports and opt-in notifications
 - [x] Dashboard variable retention and compatible file download handling
 
-## Next decision
+## rich-v2.3 priorities · planning only
 
-See [PLAN.md](PLAN.md) for candidate work and acceptance checks. Runtime integration in CI remains open. Use [HANDOFF.md](HANDOFF.md) to resume in a new session.
+The [Markdown source editor](docs/MARKDOWN_EDITOR.ru.md) is the lead UX item. Implementation is on hold until separately requested. The unchecked items are planning questions.
+
+- [ ] Agree how a user opens the editor before pasting, without losing the existing command menu.
+- [ ] Define source editing, file import, preview and explicit delivery to the private chat.
+- [ ] Decide what happens to unsaved changes, pending media and uncertain delivery.
+- [ ] Review identity, isolation, content handling, limits, hosting and the five locales.
+- [ ] Agree on mobile acceptance cases and the role of isolated workerd regression tests.
+
+Keep existing monitoring unchanged. See [PLAN.md](PLAN.md) for priorities and [HANDOFF.md](HANDOFF.md) for the next session.

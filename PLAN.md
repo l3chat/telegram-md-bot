@@ -1,10 +1,28 @@
 # Work plan
 
-## Current decision · 2026-12-31
+## Decision · 2026-12-31
 
-[rich-v2.2.1](https://github.com/l3chat/telegram-md-bot/releases/tag/rich-v2.2.1) is the released baseline. The owner prefers better usability, security and reliability over additional monitoring features. No development scope has been approved for the proposed rich-v2.3 milestone. This document records candidates for discussion.
+[rich-v2.2.1](https://github.com/l3chat/telegram-md-bot/releases/tag/rich-v2.2.1) remains the released baseline. **The highest user-facing priority for the proposed rich-v2.3 milestone is a Markdown source editor in a Telegram Mini App.** The owner approved this planning direction and explicitly deferred programming. There is no approved implementation, delivery date or allocation of effort.
 
-## Recommended first increment · runtime regression tests
+## Priorities for rich-v2.3
+
+| Order | Work | Decision |
+|---|---|---|
+| 1 | Paste and edit Markdown before the Telegram composer transforms it | Lead UX proposal. See the [Russian product brief](docs/MARKDOWN_EDITOR.ru.md) |
+| 2 | Protect document content, identity, previews and submissions | Acceptance requirements for the editor and continuing safeguards for the current bot |
+| 3 | Repeatable Worker tests and reliable document delivery | Retain the runtime regression proposal below. It no longer defines the first feature |
+| Later | Other usability and maintenance candidates | Reassess after the editor scope is agreed |
+| Deferred | Additional monitoring features | Retain the existing checks and alerts. No incident history command is planned |
+
+## First planning decision · Markdown source editor
+
+Telegram may open its rich editor when text is pasted, before the bot sees an update. The proposed entry point opens a plain multiline editor in the private bot chat **before paste**. Users would paste or import a text file, edit visible markup, preview without sending, then explicitly submit to the bot. Delivery to another chat or topic remains a separate choice.
+
+The next planning discussion should settle the launch surface, large-document transfer, preview fidelity, draft lifetime, media behavior and hosting. The existing Worker is a candidate. Preserve both command menus, existing file input and the five languages. Verify mobile keyboard behavior on Android phones and tablets first. Never promise recovery of Markdown markers already lost by the clipboard source.
+
+See [security considerations](SECURITY.md) and [proposed acceptance checks](TESTING.md). Previewing source before submission is distinct from editing a published Telegram message. The latter remains outside the initial proposal.
+
+## Reliability candidate · runtime regression tests
 
 The Node suite passed while file downloads failed under Workers compatibility settings. A repeatable runtime test would cover that gap.
 
@@ -24,7 +42,7 @@ The Node suite passed while file downloads failed under Workers compatibility se
 | Security | Review ownership, data separation and resource budgets | Isolation and size-limit regression tests with synthetic data |
 | Reliability | Dependency updates, release verification and rollback rehearsal | Review CI evidence, storage compatibility and rollback procedure before rollout |
 
-Preview, editing, automatic rollback and dependency automation remain proposals. No new incident history command or expanded monitoring is planned. Keep existing alerts functional. No effort percentages or release date are committed.
+Automatic rollback and dependency automation remain proposals. Keep existing alerts functional.
 
 ## Completed rich-v2.1 acceptance plan
 

@@ -26,4 +26,6 @@ Snapshot dated 2026-12-31. Start with [HANDOFF.md](HANDOFF.md) for the operator'
 
 ## Current direction
 
-The file regression was reproduced and fixed. See [PROGRESS.md](PROGRESS.md) for evidence and [PLAN.md](PLAN.md) for proposed follow-up. Priorities are usability, defensive improvements and reliability. Monitoring feature expansion is deferred.
+The file regression was fixed and verified. A separate paste problem occurs in the Telegram client before a webhook arrives. An uploaded UTF-8 document remains the reliable workaround for preserving Markdown source.
+
+The [proposed Markdown editor](docs/MARKDOWN_EDITOR.ru.md) is the top rich-v2.3 UX priority. It would open a plain input surface before paste and allow editing, preview, text file import and explicit submission. No Mini App, new route or editor storage has been added. Hosting and transfer are undecided. See [PLAN.md](PLAN.md) and [PROGRESS.md](PROGRESS.md). Security and reliability remain essential. Monitoring expansion is deferred.

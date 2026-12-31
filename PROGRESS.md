@@ -4,6 +4,12 @@
 
 [rich-v2.2.1](https://github.com/l3chat/telegram-md-bot/releases/tag/rich-v2.2.1) is the last verified release at this handover. The sender confirmed the previously failing Markdown submission worked after deployment. No open action remains for that reproduction. See [HANDOFF.md](HANDOFF.md) for resumption and [PLAN.md](PLAN.md) for candidate work.
 
+## Planning update · 2026-12-31
+
+The owner selected a [Markdown source editor in a Telegram Mini App](docs/MARKDOWN_EDITOR.ru.md) as the leading rich-v2.3 UX priority after Telegram intercepted pasted Markdown. The brief, decision points and acceptance cases are documented. Programming is explicitly deferred. The proposed runtime test harness remains a reliability candidate. No new monitoring scope, dates or budget were approved.
+
+## Released work
+
 | Change | Evidence |
 |---|---|
 | Media acknowledgement fix | [PR #1](https://github.com/l3chat/telegram-md-bot/pull/1) |

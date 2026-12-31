@@ -6,6 +6,10 @@
 2. Read [CONTEXT.md](CONTEXT.md), [PROGRESS.md](PROGRESS.md) and [PLAN.md](PLAN.md). The roadmap contains proposals. Follow the user's current scope and existing authorizations. A handoff does not grant new access.
 3. For incidents, read [RECOVERY.md](RECOVERY.md) first. Before publishing, follow [TESTING.md](TESTING.md) and [SECURITY.md](SECURITY.md). After an interruption check whether an operation already completed.
 
+## Current planning boundary · 2026-12-31
+
+Read [the Markdown editor brief](docs/MARKDOWN_EDITOR.ru.md) with [PLAN.md](PLAN.md) and [TODO.md](TODO.md). The lead rich-v2.3 UX priority is a Telegram Mini App for pasting and editing source before the Telegram composer transforms it. The owner requested documentation and prioritization only. Until the owner separately requests implementation, do not start coding, prototyping, changing bot menus, registering a Mini App or changing deployment settings. This applies to delegated work too. Keep runtime test automation on the reliability backlog and avoid expanding monitoring.
+
 ## Work safely
 
 - Keep credentials, chat IDs, raw updates, logs with token-bearing URLs and private documents out of git, tests and reports. Use synthetic fixtures. Preserve Worker bindings, migrations, stored content, pending updates, statistics salt and dashboard settings.

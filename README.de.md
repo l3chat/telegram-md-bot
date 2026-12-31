@@ -53,6 +53,12 @@ Beispiel:
 
 Wenn `photo.jpg` vorher gesendet wurde, wird es genau an dieser Stelle eingefügt. Nicht referenzierte Medien werden automatisch angehängt.
 
+### Wenn Telegram eingefügten Text umformatiert
+
+Um die Markdown-Syntax zu erhalten, sende eine UTF-8-Datei (`.md`, `.markdown` oder `.txt`) ohne Bildunterschrift. Telegram kann seinen eigenen Editor öffnen, bevor der Bot eine Nachricht erhält.
+
+**Planung für rich-v2.3.** Ein [Markdown-Quelltexteditor als Telegram Mini App](docs/MARKDOWN_EDITOR.ru.md) hat höchste Priorität für die Bedienbarkeit. Einfügen, Bearbeiten, Dateiimport und Vorschau sind vorgesehen. Der Editor ist noch nicht verfügbar.
+
 ## Befehle
 
 - `/help` — Hilfe
