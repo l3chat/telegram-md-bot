@@ -16,3 +16,7 @@
 ## Resume after a tool or quota interruption
 
 Read [HANDOFF.md](HANDOFF.md), inspect the working tree, remote branch, PR, Actions and release tag. Resume at the first unverified step. If a merge succeeded while disconnected, inspect the build instead of merging again. Never force-push a reconstructed checkout over the remote history.
+
+## Distinguish paste interception from a download failure
+
+If Telegram opens its own rich editor immediately on paste, first establish whether the user sent any message. The bot cannot observe an unsent paste. Preserve the original in the source application and use a UTF-8 Markdown or text file without a caption for the current workaround. A document that was sent and then stalled belongs to the file triage above. The [proposed Mini App](docs/MARKDOWN_EDITOR.ru.md) is not deployed.

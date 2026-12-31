@@ -27,3 +27,14 @@ The five-minute job reconciles only the configured positive ADMIN_USER_ID chat s
 The repository sets `keep_vars` to true to preserve dashboard-managed variables. Confirm configuration by behavior, without copying secrets into git. The private /security report indicates whether notifications are enabled. The /diagnostics report includes menu readiness and last check time. A recovery message indicates the measured thresholds have cleared. Repeat the affected workflow before closing an incident.
 
 The runtime downloads Telegram files using manual redirect handling and rejects 3xx. Keep this explicit protection when updating Workers compatibility settings. The current CI runs an audit and a pattern scan. Neither guarantees the absence of security issues.
+
+## Proposed editor review · planning only
+
+The [Mini App proposal](docs/MARKDOWN_EDITOR.ru.md) creates no new live endpoint. Before any future release, review the following with the owner.
+
+- Establish a verified Telegram identity and private destination independently of client-provided IDs. Define session expiry, replay handling and access boundaries between users and drafts.
+- Keep clipboard access user-initiated. Treat pasted text, file contents and preview links as untrusted. Prevent script execution and silent external requests from the preview.
+- Agree what crosses the network and when. Avoid retaining source or session data in logs. Specify retention, deletion and recovery before introducing persistence. Review privacy notices in all five languages against the actual data flow.
+- Budget document size, expansion, processing and rate limits across both the editor and Worker. Ensure duplicate submissions are handled without disclosing or overwriting another draft.
+
+These are proposed acceptance conditions. The current Worker controls above apply to rich-v2.2.1.

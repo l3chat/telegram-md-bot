@@ -73,6 +73,12 @@ Uploaded media that are not explicitly referenced are appended automatically.
 
 A single photo can be sent together with a Markdown caption. The bot uses the caption as the document text and builds one Rich Message.
 
+### If Telegram reformats pasted text
+
+To preserve Markdown, send a UTF-8 `.md`, `.markdown` or `.txt` document without a caption. Telegram may open its own rich editor before the bot receives a message.
+
+**Planned for rich-v2.3.** A [Markdown source editor in a Telegram Mini App](docs/MARKDOWN_EDITOR.ru.md) is the top usability priority. It would support paste, editing, text file import and preview before submission. It is not available yet.
+
 ## Commands
 
 - `/help` — usage help

@@ -7,6 +7,8 @@ Tutorial: https://github.com/l3chat/telegram-md-bot/blob/main/docs/tutorial/test
 Demo SVG: https://github.com/l3chat/miniApps/blob/main/markdown-rich-message/demo.svg  
 Demo GIF: https://github.com/l3chat/miniApps/blob/main/markdown-rich-message/demo.gif
 
+**Publication note for maintainers.** The [Markdown source editor](docs/MARKDOWN_EDITOR.ru.md) is a planning priority for rich-v2.3. Keep it out of launch claims, screenshots and bot descriptions until it ships. For users whose client reformats pasted text, recommend uploading a UTF-8 Markdown file without a caption.
+
 ## One-line positioning
 
 **Write Markdown → get a polished Telegram Rich Message with long text, tables, formulas and media.**

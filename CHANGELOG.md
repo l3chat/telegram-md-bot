@@ -1,5 +1,9 @@
 # Changelog
 
+## Planning only · 2026-12-31
+
+- Prioritize a [Telegram Mini App for Markdown source editing](docs/MARKDOWN_EDITOR.ru.md) in the proposed rich-v2.3 roadmap. The current release remains rich-v2.2.1. No editor functionality has shipped.
+
 ## rich-v2.2.1 · 2026-12-31
 
 - Restore file downloads on the configured Workers runtime. Reject HTTP redirects without following them.

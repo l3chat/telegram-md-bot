@@ -53,6 +53,12 @@ Exemple :
 
 Si `photo.jpg` a été envoyé auparavant, il sera placé exactement ici. Les médias non référencés sont ajoutés automatiquement à la fin.
 
+### Si Telegram reformate le texte collé
+
+Pour conserver le Markdown, envoyez un fichier UTF-8 (`.md`, `.markdown` ou `.txt`) sans légende. Telegram peut ouvrir son propre éditeur avant que le bot reçoive le message.
+
+**Projet pour rich-v2.3.** La priorité est un [éditeur de source Markdown dans une Mini App Telegram](docs/MARKDOWN_EDITOR.ru.md). Il permettrait de coller et de modifier le texte, d’importer un fichier et de prévisualiser le résultat avant l’envoi. Cet éditeur n’est pas encore disponible.
+
 ## Commandes
 
 - `/help` — aide
