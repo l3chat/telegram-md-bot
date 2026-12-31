@@ -218,7 +218,7 @@ Example JSON body:
 Open `/health` on the Worker URL to check the build.
 
 ```text
-tg-md-bot: OK rich-v2.1
+tg-md-bot: OK rich-v2.1.1
 ```
 
 ## Demo document
@@ -354,7 +354,7 @@ The scheduled monitor checks the Telegram queue, recent webhook failures, repeat
 
 The public `/stats` command returns active users over 24 hours, 7 days and 30 days (DAU, WAU, MAU) and lifetime Rich Messages.
 
-Full statistics, `/diagnostics`, `/security` and `/syncprofile` are available only to the bot owner (`ADMIN_USER_ID`) in a private chat.
+Full statistics, `/diagnostics`, `/details`, `/security` and `/syncprofile` are available only to the bot owner (`ADMIN_USER_ID`) in a private chat.
 
 The owner’s private `/stats` report also covers rolling 24-hour and cumulative counts, including deliveries, unique updates, duplicates, media, ZIP files and errors. The 24-hour window starts collecting data at upgrade time.
 

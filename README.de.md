@@ -67,7 +67,7 @@ Wenn `photo.jpg` vorher gesendet wurde, wird es genau an dieser Stelle eingefüg
 
 Die Sprache wird automatisch aus Telegram `language_code` gewählt.
 
-Die vollständige Statistik und die Befehle `/diagnostics`, `/security` und `/syncprofile` sind nur für den Bot-Inhaber (`ADMIN_USER_ID`) im privaten Chat verfügbar.
+Die vollständige Statistik und die Befehle `/diagnostics`, `/details`, `/security` und `/syncprofile` sind nur für den Bot-Inhaber (`ADMIN_USER_ID`) im privaten Chat verfügbar.
 
 Die vollständige Statistik unter `/stats` umfasst die letzten 24 Stunden und die Gesamtzahlen für Zustellungen, einzelne Updates, Duplikate, Medien, ZIP-Dateien und Fehler. Die Erfassung der 24-Stunden-Werte beginnt mit dem Versionswechsel.
 
@@ -146,7 +146,7 @@ Die öffentlichen Endpunkte `/health/webhook` und `/health/telegram` liefern nur
 ### Antwort auf `GET /health`
 
 ```text
-tg-md-bot: OK rich-v2.1
+tg-md-bot: OK rich-v2.1.1
 ```
 
 ## Status

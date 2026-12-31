@@ -23,3 +23,7 @@
 ## Stage 7
 - Local suite passed 93 tests. Updated help, privacy and README in five languages.
 - CI, production smoke and release status are recorded in GitHub Actions. Cloudflare reports the build on the merge commit. See RECOVERY.md for fallback steps.
+
+## rich-v2.1.1
+- Batch delivery counters using the atomic claim ordinal. Use waitUntil for their storage and remove two redundant audit writes from /ping. Preserve durable delivery checks.
+- Render stats and diagnostics using native Telegram entities. Add /details as an owner-only alias in private chat. A literal Markdown quote is still content.
