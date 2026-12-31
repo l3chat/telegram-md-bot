@@ -146,7 +146,7 @@ Die öffentlichen Endpunkte `/health/webhook` und `/health/telegram` liefern nur
 ### Antwort auf `GET /health`
 
 ```text
-tg-md-bot: OK rich-v2.1.1
+tg-md-bot: OK rich-v2.1.2
 ```
 
 ## Status
