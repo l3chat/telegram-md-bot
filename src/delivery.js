@@ -89,7 +89,7 @@ function later(ms) {
   });
 }
 
-export async function withDelivery(env, update, handle, ctx) {
+export async function withDelivery(env, update, handle, ctx, onExhausted) {
   const ns = env.DRAFT_SESSIONS;
   const stats = env.STATS;
   const message = update.message;
@@ -125,6 +125,15 @@ export async function withDelivery(env, update, handle, ctx) {
       const state = await mutate(stub, "retry", { lease, delayMs });
       if (state.exhausted) {
         console.error("Delivery attempts exhausted");
+        // Finish the delivery before the courtesy notice. Never resubmit the
+        // document if the notice fails, or send during a Telegram flood wait.
+        if (onExhausted && error?.telegram?.error_code !== 429) {
+          try {
+            await current.run(undefined, onExhausted);
+          } catch {
+            console.warn("Could not send final document notice");
+          }
+        }
         return new Response("OK");
       }
       return later(delayMs);

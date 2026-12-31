@@ -218,7 +218,7 @@ Example JSON body:
 Open `/health` on the Worker URL to check the build.
 
 ```text
-tg-md-bot: OK rich-v2.2
+tg-md-bot: OK rich-v2.2.1
 ```
 
 ## Demo document

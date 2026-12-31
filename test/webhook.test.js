@@ -317,3 +317,72 @@ test("owner help is private even if the same sender requests it in a group", asy
   assert.doesNotMatch(texts[1], /\/security/);
   assert.doesNotMatch(texts[2], /\/security/);
 });
+
+const sampleFile = { document: { file_name: "input.md", mime_type: "text/markdown", file_id: "md" } };
+const fileInfo = () => Response.json({ ok: true, result: { file_path: "documents/input.md" } });
+
+test("UTF-8 Markdown download uses a compatible redirect mode and sends once", async t => {
+  const text = "# Заголовок\r\n\r\n" + "Абзац с **текстом**.\r\n".repeat(220);
+  let result;
+  const { calls, deliver } = fixture(t, (method, init) => {
+    if (method === "getFile") return fileInfo();
+    if (method === "input.md") {
+      assert.equal(init.redirect, "manual");
+      return new Response(text);
+    }
+    if (method === "sendRichMessage") result = JSON.parse(init.body).rich_message.markdown;
+  });
+  assert.equal((await deliver(sampleFile)).status, 200);
+  assert.equal((await deliver(sampleFile)).status, 200);
+  assert.deepEqual(calls, ["getFile", "input.md", "sendRichMessage"]);
+  assert.ok(result.includes("Заголовок"));
+  assert.equal(result.match(/Абзац/g).length, 220);
+});
+
+test("do not follow a Telegram file redirect or treat its body as Markdown", async t => {
+  const { calls, deliver } = fixture(t, method => {
+    if (method === "getFile") return fileInfo();
+    if (method === "input.md") return new Response("ignore", { status: 302, headers: { location: "https://example.invalid/" } });
+  });
+  assert.equal((await deliver(sampleFile)).status, 200);
+  assert.deepEqual(calls, ["getFile", "input.md", "sendMessage"]);
+});
+
+test("empty Markdown receives a readable error instead of silence", async t => {
+  const { calls, deliver } = fixture(t, method => {
+    if (method === "getFile") return fileInfo();
+    if (method === "input.md") return new Response(" \r\n");
+  });
+  assert.equal((await deliver(sampleFile)).status, 200);
+  assert.deepEqual(calls, ["getFile", "input.md", "sendMessage"]);
+});
+
+test("four failed downloads trigger a single final notice even if it fails", async t => {
+  const advance = clock(t);
+  let notice;
+  const { env, calls, deliver } = fixture(t, (method, init) => {
+    if (method === "getFile") return fileInfo();
+    if (method === "input.md") throw new TypeError("synthetic download failure");
+    notice = JSON.parse(init.body).text;
+    return failure(503);
+  });
+  for (const status of [503,503,503,200,200]) {
+    assert.equal((await deliver({ ...sampleFile, from: { id: 21, language_code: "ru" } })).status, status);
+    advance(10000);
+  }
+  assert.equal(calls.filter(x => x === "sendMessage").length, 1);
+  assert.match(notice, /нескольких попыток/);
+  const stats = await env.STATS.get("global-stats").instance.snapshot();
+  assert.equal(stats.internal_errors, 4);
+  assert.equal(stats.unique_updates, 1);
+});
+
+test("file retry exhaustion never sends a notice during a flood wait", async t => {
+  const advance = clock(t);
+  const { calls, deliver } = fixture(t, () => failure(429, 5));
+  for (const status of [503,503,503,200]) {
+    assert.equal((await deliver(sampleFile)).status, status);
+    advance(10000);
+  }
+  assert.deepEqual(calls, Array(4).fill("getFile"));
+});

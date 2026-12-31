@@ -32,3 +32,7 @@
 - Schedule per-chat commands for the private owner scope. Retain the public commands and verify authorization independently on each request.
 - Split activity, service health and security into three localized reports. Indicate the last monitor sample and stale data.
 - Run menu maintenance independently of notification opt-in. Resume interrupted language updates and retire obsolete scopes.
+
+## rich-v2.2.1
+- Reproduced an unsupported Request redirect mode in workerd. A successful getFile was followed by an exception before the first download request.
+- Switched to manual redirects with explicit rejection. The same offline replay now sends once and ignores completed redelivery. No user files are stored in the repository.
