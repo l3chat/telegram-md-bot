@@ -18,7 +18,7 @@ jobs:
         run: |
           set -euo pipefail
           URL="https://tg-md-bot.lechat-reg.workers.dev/health"
-          EXPECTED="tg-md-bot: OK rich-v2.1.1"
+          EXPECTED="tg-md-bot: OK rich-v2.1.2"
 
           for i in $(seq 1 36); do
             BODY="$(curl -fsS --max-time 10 "$URL" || true)"
@@ -81,7 +81,7 @@ jobs:
 
   release:
     needs: smoke
-    if: startsWith(github.event.head_commit.message, 'Release rich-v2.1.1')
+    if: startsWith(github.event.head_commit.message, 'Release rich-v2.1.2')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -92,6 +92,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          if gh release view rich-v2.1.1 >/dev/null 2>&1; then exit 0; fi
-          gh release create rich-v2.1.1 --target "$GITHUB_SHA" --title rich-v2.1.1 \
-            --notes "Fewer blocking writes on webhook delivery, faster ping and structured statistics. Private /details is an alias for /diagnostics."
+          if gh release view rich-v2.1.2 >/dev/null 2>&1; then exit 0; fi
+          gh release create rich-v2.1.2 --target "$GITHUB_SHA" --title rich-v2.1.2 \
+            --notes "Explain restricted access to private diagnostics in five languages. No operational details are disclosed to non-owners."

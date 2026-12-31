@@ -71,7 +71,7 @@ import {
   readZipArchive,
 } from "./zip.js";
 
-const BOT_BUILD_VERSION = "rich-v2.1.1";
+const BOT_BUILD_VERSION = "rich-v2.1.2";
 const MAX_TELEGRAM_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_TEXT_FILE_BYTES = 1024 * 1024;
 const MAX_UPLOAD_BYTES = 40 * 1024 * 1024;
@@ -997,6 +997,11 @@ async function processUpdate(update, env, url) {
 
     const admin = isAdmin(message, env);
     if (isCommand(message.text, ["syncprofile", "diagnostics", "security", "details"]) && !admin) {
+      if (isCommand(message.text, "details") && message.chat.type === "private") {
+        await tgCall("sendMessage", env.BOT_TOKEN, {
+          chat_id: chatId, text: t(localeFromMessage(message), "privateDetails"),
+        });
+      }
       return new Response("OK");
     }
     if (isCommand(message.text, ["diagnostics", "security", "details"])) {

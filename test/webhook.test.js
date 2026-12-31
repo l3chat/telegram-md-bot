@@ -261,12 +261,15 @@ test("details is private, with structured headings and readable counters", async
   let payload;
   const { env, deliver } = fixture(t, (_, init) => { payload = JSON.parse(init.body); });
   await deliver({ text: "/details" });
-  assert.equal(payload, undefined);
+  assert.match(payload.text, /owner.*stats/);
+  assert.doesNotMatch(payload.text, /updates|webhook|queue/i);
+  await deliver({ text: "/details", from: { id: 21, language_code: "ru" } }, 102);
+  assert.match(payload.text, /владельцу/);
   env.ADMIN_USER_ID = "21";
   await deliver({ text: "/details" }, 101);
   const { text, entities } = payload;
-  assert.match(text, /unique updates: 2 \/ 2/);
+  assert.match(text, /unique updates: 3 \/ 3/);
   assert.equal(entities[0].type, "bold");
-  assert.ok(entities.some(e => e.type === "code" && text.slice(e.offset, e.offset + e.length) === "2 / 2"));
+  assert.ok(entities.some(e => e.type === "code" && text.slice(e.offset, e.offset + e.length) === "3 / 3"));
   assert.ok(entities.every(e => e.length > 0 && e.offset + e.length <= text.length));
 });

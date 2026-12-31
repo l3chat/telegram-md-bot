@@ -146,7 +146,7 @@ npx wrangler deploy
 ### Відповідь `GET /health`
 
 ```text
-tg-md-bot: OK rich-v2.1.1
+tg-md-bot: OK rich-v2.1.2
 ```
 
 ## Статус
