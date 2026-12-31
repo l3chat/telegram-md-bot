@@ -72,7 +72,7 @@ import {
   readZipArchive,
 } from "./zip.js";
 
-const BOT_BUILD_VERSION = "rich-v2.2";
+const BOT_BUILD_VERSION = "rich-v2.2.1";
 const MAX_TELEGRAM_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_TEXT_FILE_BYTES = 1024 * 1024;
 const MAX_UPLOAD_BYTES = 40 * 1024 * 1024;
@@ -112,6 +112,7 @@ async function tgCall(method, token, payload) {
 
 function errorMessageKey(error) {
   if (error?.code === "MEDIA_TOO_LARGE") return "platformLimitError";
+  if (error?.code === "DOWNLOAD_REDIRECT") return "telegramFileError";
   if (error?.code === "TEXT_INVALID") return "textDocumentReadFailed";
   if (error?.code === "TEXT_FILE_TOO_LARGE") return "textFileTooLarge";
   if (error?.code === "DOCUMENT_TOO_LONG") return "documentTooLong";
@@ -268,7 +269,13 @@ async function downloadFile(token, id, declared, limit, code) {
   if (!info?.file_path) throw new Error("Missing file path");
   await renewLease();
   const response = await fetch("https://api.telegram.org/file/bot" + token + "/" + info.file_path,
-    { signal: AbortSignal.timeout(25_000), redirect: "error" });
+    { signal: AbortSignal.timeout(25_000), redirect: "manual" });
+  // Reject redirects explicitly. The configured Workers compatibility date
+  // predates redirect: "error", which otherwise throws before the first GET.
+  if (response.status >= 300 && response.status < 400) {
+    await response.body?.cancel().catch(() => {});
+    throw new BotOperationError("DOWNLOAD_REDIRECT", "Unexpected download redirect");
+  }
   if (!response.ok) throw new TelegramApiError("download", { error_code: response.status });
   try {
     return await readLimitedBytes(response, limit);
@@ -285,7 +292,9 @@ function downloadTelegramDocumentBytes(token, document) {
 async function downloadTelegramDocument(token, document) {
   const bytes = await downloadFile(token, document.file_id, document.file_size, MAX_TEXT_FILE_BYTES, "TEXT_FILE_TOO_LARGE");
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    if (!text.trim()) throw new Error("Empty document");
+    return text;
   } catch {
     throw new BotOperationError("TEXT_INVALID", "Expected UTF-8");
   }
@@ -837,7 +846,14 @@ export default {
       return new Response("OK");
     }
     try {
-      return await withDelivery(env, update, () => processUpdate(update, env, url), ctx);
+      return await withDelivery(env, update, () => processUpdate(update, env, url), ctx, async () => {
+        const message = update.message;
+        if (!message?.document || !message.chat?.id) return;
+        await tgCall("sendMessage", env.BOT_TOKEN, {
+          chat_id: message.chat.id,
+          text: t(localeFromMessage(message), "documentProcessingFailed"),
+        });
+      });
     } catch (error) {
       await recordFailure(env.STATS, error);
       await trackStat(env.STATS, "webhook_errors");
@@ -1378,7 +1394,7 @@ async function processUpdate(update, env, url) {
         markdown = await downloadTelegramDocument(env.BOT_TOKEN, message.document);
       } catch (error) {
         if (!isPermanent(error)) throw error;
-        if (error?.code === "TEXT_FILE_TOO_LARGE") {
+        if (error instanceof BotOperationError) {
           await sendLocalizedError(chatId, env.BOT_TOKEN, locale, error, env.STATS);
         } else {
           await recordFailure(env.STATS, error);

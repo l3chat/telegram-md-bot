@@ -1,5 +1,10 @@
 # Changelog
 
+## rich-v2.2.1 · 2026-12-31
+
+- Restore file downloads on the configured Workers runtime. Reject HTTP redirects without following them.
+- Report empty text and exhausted document attempts. Avoid new sends during Telegram flood waits.
+
 ## rich-v2.2 · 2026-12-31
 
 - Add a localized private owner menu and distinct activity, health and security reports.

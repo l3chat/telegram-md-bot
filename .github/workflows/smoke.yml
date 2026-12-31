@@ -18,7 +18,7 @@ jobs:
         run: |
           set -euo pipefail
           URL="https://tg-md-bot.lechat-reg.workers.dev/health"
-          EXPECTED="tg-md-bot: OK rich-v2.2"
+          EXPECTED="tg-md-bot: OK rich-v2.2.1"
 
           for i in $(seq 1 36); do
             BODY="$(curl -fsS --max-time 10 "$URL" || true)"
@@ -81,7 +81,7 @@ jobs:
 
   release:
     needs: smoke
-    if: startsWith(github.event.head_commit.message, 'Release rich-v2.2')
+    if: startsWith(github.event.head_commit.message, 'Release rich-v2.2.1')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -92,6 +92,6 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          if gh release view rich-v2.2 >/dev/null 2>&1; then exit 0; fi
-          gh release create rich-v2.2 --target "$GITHUB_SHA" --title rich-v2.2 \
-            --notes "Automatic private owner menu in five languages. Separate activity, diagnostic and security reports. Existing public commands and dashboard variables are preserved."
+          if gh release view rich-v2.2.1 >/dev/null 2>&1; then exit 0; fi
+          gh release create rich-v2.2.1 --target "$GITHUB_SHA" --title rich-v2.2.1 \
+            --notes "Restore Telegram file downloads on Workers. Reject redirects explicitly and notify users when document retries run out."

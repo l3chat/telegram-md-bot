@@ -148,7 +148,7 @@ Les points d’accès publics `/health/webhook` et `/health/telegram` renvoient 
 ### Réponse à `GET /health`
 
 ```text
-tg-md-bot: OK rich-v2.2
+tg-md-bot: OK rich-v2.2.1
 ```
 
 ## Statut
